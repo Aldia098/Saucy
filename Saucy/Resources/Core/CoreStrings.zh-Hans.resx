@@ -95,8 +95,8 @@
   <data name="JumboCactpot" xml:space="preserve">
     <value>仙人彩</value>
   </data>
-  <data name="KeyboundBrawler" xml:space="preserve">
-    <value>Keybound Brawler</value>
+    <data name="KeyboundBrawler" xml:space="preserve">
+    <value>魔光键影</value>
   </data>
   <data name="KoFiToSupportMyGachaAddiction" xml:space="preserve">
     <value>♥ Ko-fi（支持一下我的抽卡瘾）</value>
@@ -191,8 +191,8 @@
   <data name="SaucyJumboGoTravelToTheCactpotCashier" xml:space="preserve">
     <value>/saucy jumbo go → 前往仙人彩奖品兑换员</value>
   </data>
-  <data name="SaucyBrawlerGoTravelToTheKeyboundBrawlerEntryNPC" xml:space="preserve">
-    <value>/saucy brawler go → 前往 Keybound Brawler 报名 NPC</value>
+    <data name="SaucyBrawlerGoTravelToTheKeyboundBrawlerEntryNPC" xml:space="preserve">
+    <value>/saucy brawler go → 前往魔光键影报名 NPC</value>
   </data>
   <data name="DomanMahjong" xml:space="preserve">
     <value>多玛方城战</value>
@@ -253,5 +253,17 @@
   </data>
   <data name="MinigamesHelp" xml:space="preserve">
     <value>左键点击开启或关闭游戏。右键点击打开其页面。</value>
+  </data>
+  <data name="TheFinerMiner" xml:space="preserve">
+    <value>矿脉掘金</value>
+  </data>
+  <data name="CrystalTowerStriker" xml:space="preserve">
+    <value>重击水晶塔</value>
+  </data>
+  <data name="MonsterToss" xml:space="preserve">
+    <value>怪物投篮</value>
+  </data>
+  <data name="TheMooglesPaw" xml:space="preserve">
+    <value>莫古抓球机</value>
   </data>
 </root>

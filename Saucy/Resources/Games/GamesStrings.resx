@@ -878,4 +878,88 @@
   <data name="UseXAtTheStartHelp" xml:space="preserve">
     <value>When off, Saucy saves it for the last 20% of the race.</value>
   </data>
+  <data name="SwingThePickaxe" xml:space="preserve">
+    <value>swing the pickaxe</value>
+  </data>
+  <data name="WalkUpToTheFinerMinerMachineSetHowManyGamesToPlayAndSaucyRun" xml:space="preserve">
+    <value>Walk up to the Finer Miner machine, set how many games to play, and Saucy runs them.</value>
+  </data>
+  <data name="CheckingYourRating" xml:space="preserve">
+    <value>Checking your rating</value>
+  </data>
+  <data name="LookingForEntryNPC" xml:space="preserve">
+    <value>Looking for entry NPC</value>
+  </data>
+  <data name="QueuedOrEnteringBrawler" xml:space="preserve">
+    <value>Queued or entering Brawler</value>
+  </data>
+  <data name="ConfirmingQueuePrompt" xml:space="preserve">
+    <value>Confirming queue prompt</value>
+  </data>
+  <data name="ConfirmingKeyboardWarning" xml:space="preserve">
+    <value>Confirming keyboard warning</value>
+  </data>
+  <data name="WaitingForDutyConfirmation" xml:space="preserve">
+    <value>Waiting for duty confirmation</value>
+  </data>
+  <data name="QueueEndedRetrying" xml:space="preserve">
+    <value>Queue ended - retrying</value>
+  </data>
+  <data name="DutyAcceptedWaitingToEnter" xml:space="preserve">
+    <value>Duty accepted - waiting to enter</value>
+  </data>
+  <data name="EntryAcceptedWaitingForQueue" xml:space="preserve">
+    <value>Entry accepted - waiting for queue</value>
+  </data>
+  <data name="EntryButtonUnavailable" xml:space="preserve">
+    <value>Entry button unavailable</value>
+  </data>
+  <data name="WaitingForEntryDialogue" xml:space="preserve">
+    <value>Waiting for entry dialogue</value>
+  </data>
+  <data name="WaitingBeforeQueueRetry" xml:space="preserve">
+    <value>Waiting before queue retry</value>
+  </data>
+  <data name="WaitingBeforeNextBrawlerQueue" xml:space="preserve">
+    <value>Waiting before next Brawler queue</value>
+  </data>
+  <data name="EntryNPCIsNotLoaded" xml:space="preserve">
+    <value>Entry NPC is not loaded</value>
+  </data>
+  <data name="WaitingUntilPlayerCanInteract" xml:space="preserve">
+    <value>Waiting until player can interact</value>
+  </data>
+  <data name="TargetingEntryNPC" xml:space="preserve">
+    <value>Targeting entry NPC</value>
+  </data>
+  <data name="MovingToEntryNPC" xml:space="preserve">
+    <value>Moving to entry NPC</value>
+  </data>
+  <data name="MoveCloserToEntryNPCMappingTheRealmUnavailable" xml:space="preserve">
+    <value>Move closer to entry NPC (MappingTheRealm unavailable)</value>
+  </data>
+  <data name="InteractingWithEntryNPC" xml:space="preserve">
+    <value>Interacting with entry NPC</value>
+  </data>
+  <data name="ClosingBrawlerResult" xml:space="preserve">
+    <value>Closing Brawler result</value>
+  </data>
+  <data name="WaitingForResultCloseButton" xml:space="preserve">
+    <value>Waiting for result close button</value>
+  </data>
+  <data name="Starlink" xml:space="preserve">
+    <value>Starlink</value>
+  </data>
+  <data name="ISS" xml:space="preserve">
+    <value>ISS</value>
+  </data>
+  <data name="Voyager1" xml:space="preserve">
+    <value>Voyager 1</value>
+  </data>
+  <data name="ShowSteeringOverlay" xml:space="preserve">
+    <value>Show steering overlay</value>
+  </data>
+  <data name="ShowSteeringOverlayHelp" xml:space="preserve">
+    <value>Draws the lanes ahead, where the steering is heading, where the chocobo would stop if it let go now, and the panel or box it has picked. Only while the debug UI is on.</value>
+  </data>
 </root>

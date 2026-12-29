@@ -63,12 +63,16 @@ internal static unsafe class ChocoboRaceDriver
     private const float CornerMinSaving = 1.5f; // yalms the inside lane must save over that stretch to count as a corner
     private const float CornerSwitchMargin = 0.5f; // yalms another lane must be shorter by to become the inside lane
     private const long InsideLaneCheckMs = 250;
-    private const float TargetRange = 60f; // yalms ahead to go for or dodge objects; they were taken from ~120-150 before
+    private const float TargetRange = 60f; // yalms ahead to go for a panel or box
+    private const float HazardRange = 120f; // higher-class chocobos are faster, so traps and hazards are seen earlier
+    private const float HazardClusterGap = 14f; // panels or hazards this close along the track are one wall or pack
     private const float ChestItemRange = 25f;
     private const float TapDistance = 0.5f; // yalms the shortest turn moves the chocobo sideways, median from race logs
     private const long BlockedAfterMs = 700;
     private const float BlockedSpeed = 0.3f;
     private const int BadPanelClearance = 4;
+    private const float PanelHalfWidth = 1.5f; // lanes either side of a panel or hazard it can still catch the chocobo
+    private const float JumpOverDistance = 8f; // yalms; panels, mandragoras and blocked lanes are jumped this close
     private const float TrackPerLaneChange = 3f;
     private const uint Heavy = 630;
     private const uint Tireless = 631;
@@ -499,16 +503,27 @@ internal static unsafe class ChocoboRaceDriver
         // halfway across sent the chocobo back, as the racer being passed also counts as ahead in the lane next to it.
         if (goAroundLane >= 0 && goAroundLane < lanes.Count && now < goAroundUntil)
         {
-            steerReason = $"Going around a racer (lane {goAroundLane + 1})";
-            return ChocoboRaceTrack.GetLaneLateral(lanes, goAroundLane, Player.Position);
+            if (HazardInLane(lanes, goAroundLane))
+            {
+                goAroundLane = -1;
+            }
+            else
+            {
+                steerReason = $"Going around a racer (lane {goAroundLane + 1})";
+                return ChocoboRaceTrack.GetLaneLateral(lanes, goAroundLane, Player.Position);
+            }
         }
 
         if (currentLane >= 0 && ChocoboRaceTrack.IsRacerAhead(lanes[currentLane], Player.Position, BlockRange))
         {
-            goAroundLane = Beside(lanes, currentLane);
-            goAroundUntil = now + GoAroundCommitMs;
-            steerReason = $"Going around a racer (lane {goAroundLane + 1})";
-            return ChocoboRaceTrack.GetLaneLateral(lanes, goAroundLane, Player.Position);
+            var side = Beside(lanes, currentLane);
+            if (!HazardInLane(lanes, side))
+            {
+                goAroundLane = side;
+                goAroundUntil = now + GoAroundCommitMs;
+                steerReason = $"Going around a racer (lane {goAroundLane + 1})";
+                return ChocoboRaceTrack.GetLaneLateral(lanes, goAroundLane, Player.Position);
+            }
         }
 
         steerReason = target == null ? "Holding course" : Cfg.FreeLane ? $"Taking the inside of the corner (lane {insideLane + 1})" : "Back to the preferred lanes";
@@ -524,7 +539,8 @@ internal static unsafe class ChocoboRaceDriver
             : [lane == 0 ? 1 : last - 1];
         foreach (var side in sides)
         {
-            if (!ChocoboRaceTrack.IsRacerAhead(lanes[side], Player.Position, BlockRange))
+            if (!ChocoboRaceTrack.IsRacerAhead(lanes[side], Player.Position, BlockRange) &&
+                !HazardInLane(lanes, side))
             {
                 return side;
             }
@@ -533,86 +549,175 @@ internal static unsafe class ChocoboRaceDriver
         return sides[0];
     }
 
-    // Only the next object ahead counts. A choice sticks until it is passed.
+    // Hazards are handled before pickups, and every trap or monster in the same stretch counts. A choice sticks
+    // until it is passed. Higher classes line bad panels up across the track, so a blocked lane is jumped.
     private static float? ChooseTarget(List<List<Vector3>> lanes, float lateral, out bool committed)
     {
         committed = false;
         var last = lanes.Count - 1;
-        var objects = Svc.Objects
-            .Where(o => o.BaseId.EqualsAny(ChocoboRaceTrack.FlyingTreasures) ||
-                        o.BaseId.EqualsAny(ChocoboRaceTrack.GroundTreasures) ||
-                        o.BaseId.EqualsAny(ChocoboRaceTrack.BadTreasures) ||
-                        ChocoboRaceTrack.IsHazard(o))
-            .Select(o => (Id: o.GameObjectId, Bad: o.BaseId.EqualsAny(ChocoboRaceTrack.BadTreasures) || ChocoboRaceTrack.IsHazard(o),
-                Moves: ChocoboRaceTrack.IsHazard(o), o.Position))
-            .ToArray();
-        var ahead = ChocoboRaceTrack.GetTargetsAhead(lanes, Player.Position, [.. objects.Select(o => o.Position)])
-            .Where(t => t.Gap <= TargetRange)
-            .Select(t => (t.Gap, t.Distance, t.InAir, objects[t.Index].Id, objects[t.Index].Bad, objects[t.Index].Moves,
-                Lateral: ChocoboRaceTrack.TryGetLateral(lanes, objects[t.Index].Position, out var l) ? Math.Clamp(l, 0f, last) : t.Lane))
-            .ToList();
+        var ahead = AheadObjects(lanes, last);
 
-        if (ahead.Count == 0)
+        if (commitment is { } kept)
         {
-            commitment = null;
-        }
-        else
-        {
-            var next = ahead[0];
-            if (commitment is { } kept && kept.Id == next.Id)
+            var index = ahead.FindIndex(t => t.Id == kept.Id);
+            if (index >= 0)
             {
-                committed = true;
+                var keptTarget = ahead[index];
                 if (kept.Bad)
                 {
-                    // A hazard can move into the lane picked to dodge it: pick again from where it is now.
-                    if (next.Moves && MathF.Abs(kept.DodgeLane - next.Lateral) < BadPanelClearance)
+                    committed = true;
+                    var dodge = kept.DodgeLane;
+                    // A moving hazard, or another panel in the same wall, can occupy the lane picked to dodge.
+                    if (LaneBlocked(ahead, dodge, keptTarget.Gap))
                     {
-                        var redodge = DodgeLane((int)MathF.Round(next.Lateral), (int)MathF.Round(lateral), last);
-                        commitment = kept with { DodgeLane = redodge };
-                        return ChocoboRaceTrack.GetLaneLateral(lanes, redodge, Player.Position);
+                        dodge = DodgeLane(ahead, keptTarget, lateral, last);
+                        commitment = kept with { DodgeLane = dodge };
                     }
 
-                    return ChocoboRaceTrack.GetLaneLateral(lanes, kept.DodgeLane, Player.Position);
+                    JumpOverThreat(ahead, lateral, last);
+                    return ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
                 }
 
-                Jump(next.InAir, next.Distance);
-                return next.Lateral;
+                if (!PathBlocked(ahead, keptTarget.Gap, lateral, keptTarget.Lateral))
+                {
+                    committed = true;
+                    Jump(keptTarget.InAir, keptTarget.Distance);
+                    return keptTarget.Lateral;
+                }
             }
 
             commitment = null;
-            if (next.Bad && MathF.Abs(next.Lateral - lateral) < BadPanelClearance)
+        }
+
+        foreach (var threat in ahead)
+        {
+            if (!threat.Bad || MathF.Abs(threat.Lateral - lateral) >= BadPanelClearance)
             {
-                var dodge = DodgeLane((int)MathF.Round(next.Lateral), (int)MathF.Round(lateral), last);
-                commitment = (next.Id, true, dodge);
-                committed = true;
-                return ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
+                continue;
             }
 
-            if (!next.Bad && next.Gap >= MathF.Abs(next.Lateral - lateral) * TrackPerLaneChange)
+            var dodge = DodgeLane(ahead, threat, lateral, last);
+            commitment = (threat.Id, true, dodge);
+            committed = true;
+            JumpOverThreat(ahead, lateral, last);
+            return ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
+        }
+
+        foreach (var pickup in ahead)
+        {
+            if (pickup.Bad || pickup.Gap > TargetRange ||
+                pickup.Gap < MathF.Abs(pickup.Lateral - lateral) * TrackPerLaneChange ||
+                PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral))
             {
-                commitment = (next.Id, false, -1);
-                committed = true;
-                Jump(next.InAir, next.Distance);
-                return next.Lateral;
+                continue;
             }
+
+            commitment = (pickup.Id, false, -1);
+            committed = true;
+            Jump(pickup.InAir, pickup.Distance);
+            return pickup.Lateral;
         }
 
         var min = Math.Clamp(Cfg.PreferredLaneMin - 1, 0, last);
         var max = Math.Clamp(Cfg.PreferredLaneMax - 1, min, last);
         var minLateral = ChocoboRaceTrack.GetLaneLateral(lanes, min, Player.Position);
         var maxLateral = ChocoboRaceTrack.GetLaneLateral(lanes, max, Player.Position);
+        float? fallback = null;
         if (Cfg.FreeLane)
         {
             var inside = GetInsideLane(lanes);
-            return inside >= 0 ? ChocoboRaceTrack.GetLaneLateral(lanes, inside, Player.Position) : null;
+            fallback = inside >= 0 ? ChocoboRaceTrack.GetLaneLateral(lanes, inside, Player.Position) : null;
         }
-
-        if (lateral >= minLateral - 0.5f && lateral <= maxLateral + 0.5f)
+        else if (lateral < minLateral - 0.5f || lateral > maxLateral + 0.5f)
         {
-            return null;
+            fallback = lateral < minLateral ? minLateral : maxLateral;
         }
 
-        return lateral < minLateral ? minLateral : maxLateral;
+        if (fallback is { } aim)
+        {
+            foreach (var threat in ahead)
+            {
+                if (!threat.Bad || threat.Gap > HazardRange)
+                {
+                    continue;
+                }
+
+                var onAim = MathF.Abs(threat.Lateral - aim) < BadPanelClearance;
+                var onPath = PathBlocked(ahead, threat.Gap + 0.1f, lateral, aim);
+                if (!onAim && !onPath)
+                {
+                    continue;
+                }
+
+                var dodge = DodgeLane(ahead, threat, lateral, last);
+                commitment = (threat.Id, true, dodge);
+                committed = true;
+                JumpOverThreat(ahead, lateral, last);
+                return ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
+            }
+        }
+
+        return fallback;
+    }
+
+    private static List<(float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral)> AheadObjects(
+        List<List<Vector3>> lanes, int last)
+    {
+        var objects = Svc.Objects
+            .Where(o => o.BaseId.EqualsAny(ChocoboRaceTrack.FlyingTreasures) ||
+                        o.BaseId.EqualsAny(ChocoboRaceTrack.GroundTreasures) ||
+                        o.BaseId.EqualsAny(ChocoboRaceTrack.BadTreasures) ||
+                        ChocoboRaceTrack.IsHazard(o))
+            .Select(o => (Id: o.GameObjectId, Bad: o.BaseId.EqualsAny(ChocoboRaceTrack.BadTreasures) || ChocoboRaceTrack.IsHazard(o),
+                Moves: ChocoboRaceTrack.IsHazard(o), Jumpable: o.BaseId.EqualsAny(ChocoboRaceTrack.BadTreasures) || ChocoboRaceTrack.CanJumpHazard(o),
+                o.Position))
+            .ToArray();
+        var ahead = new List<(float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral)>();
+        foreach (var t in ChocoboRaceTrack.GetTargetsAhead(lanes, Player.Position, [.. objects.Select(o => o.Position)]))
+        {
+            var obj = objects[t.Index];
+            if (t.Gap > (obj.Bad ? HazardRange : TargetRange))
+            {
+                continue;
+            }
+
+            var lateral = ChocoboRaceTrack.TryGetLateral(lanes, obj.Position, out var measured) ? measured : t.Lane;
+            // Peistes, goobbues, apkallus and morbols stand off the track and cast onto it. Clamping them onto
+            // the edge lane made the chocobo dodge a hazard that was not there and miss the real panels.
+            if (obj.Bad && (lateral < -0.75f || lateral > last + 0.75f))
+            {
+                continue;
+            }
+
+            ahead.Add((t.Gap, t.Distance, t.InAir, obj.Id, obj.Bad, obj.Moves, obj.Jumpable, Math.Clamp(lateral, 0f, last)));
+        }
+
+        return ahead;
+    }
+
+    private static bool HazardInLane(List<List<Vector3>> lanes, int lane)
+    {
+        var last = lanes.Count - 1;
+        var laneLateral = ChocoboRaceTrack.GetLaneLateral(lanes, lane, Player.Position);
+        return AheadObjects(lanes, last).Any(t => t.Bad && t.Gap <= HazardRange && MathF.Abs(t.Lateral - laneLateral) < BadPanelClearance);
+    }
+
+    // A purple or red panel or a hazard nearer than the target, on the way from the chocobo to it.
+    private static bool PathBlocked(
+        List<(float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral)> ahead,
+        float gap, float from, float to)
+    {
+        var low = MathF.Min(from, to) - PanelHalfWidth;
+        var high = MathF.Max(from, to) + PanelHalfWidth;
+        return ahead.Any(t => t.Bad && t.Gap < gap && t.Lateral >= low && t.Lateral <= high);
+    }
+
+    private static bool LaneBlocked(
+        List<(float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral)> ahead,
+        int lane, float aroundGap)
+    {
+        return ahead.Any(t => t.Bad && MathF.Abs(t.Gap - aroundGap) <= HazardClusterGap &&
+                              MathF.Abs(t.Lateral - lane) < BadPanelClearance);
     }
 
     // The inside lane of the corners coming up, or -1 on a straight. It changes only when another lane is clearly
@@ -647,18 +752,55 @@ internal static unsafe class ChocoboRaceDriver
 
     private static void Jump(bool inAir, float distance)
     {
-        if (inAir && distance < 7f + Cfg.PingCorrection && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 1000))
+        if (inAir)
+        {
+            JumpNow(distance, 7f);
+        }
+    }
+
+    // Ground panels can be jumped. Mandragoras can too. A wall of panels with no free lane is jumped even when
+    // the hazard itself is not normally jumped, because steering aside would still land on another trap.
+    private static void JumpOverThreat(
+        List<(float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral)> ahead,
+        float lateral, int last)
+    {
+        foreach (var threat in ahead)
+        {
+            if (!threat.Bad || MathF.Abs(threat.Lateral - lateral) >= PanelHalfWidth + 0.5f)
+            {
+                continue;
+            }
+
+            var currentLane = Math.Clamp((int)MathF.Round(lateral), 0, last);
+            var noClearLane = LaneBlocked(ahead, currentLane, threat.Gap) &&
+                              DodgeLane(ahead, threat, lateral, last) == currentLane;
+            if (threat.Jumpable || noClearLane)
+            {
+                JumpNow(threat.Distance, JumpOverDistance);
+            }
+
+            return;
+        }
+    }
+
+    private static void JumpNow(float distance, float range)
+    {
+        if (distance < range + Cfg.PingCorrection && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 1000))
         {
             jumpWanted = true;
         }
     }
 
-    private static int DodgeLane(int panelLane, int currentLane, int last)
+    private static int DodgeLane(
+        List<(float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral)> ahead,
+        (float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral) threat,
+        float lateral, int last)
     {
+        var currentLane = (int)MathF.Round(lateral);
         var best = -1;
         for (var lane = 0; lane <= last; lane++)
         {
-            if (Math.Abs(lane - panelLane) < BadPanelClearance)
+            if (LaneBlocked(ahead, lane, threat.Gap))
             {
                 continue;
             }
@@ -671,7 +813,13 @@ internal static unsafe class ChocoboRaceDriver
             }
         }
 
-        return best >= 0 ? best : panelLane * 2 <= last ? last : 0;
+        if (best >= 0)
+        {
+            return best;
+        }
+
+        // No lane is clear: hold this lane and jump the wall.
+        return Math.Clamp(currentLane, 0, last);
     }
 
     // Race items and abilities live on the director. The old path skipped every use when
