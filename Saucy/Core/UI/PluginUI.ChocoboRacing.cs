@@ -114,6 +114,37 @@ public partial class PluginUI
             C.Save();
         }
 
+        var learning = RaceCfg.LearnRaceChoices;
+        if (Widgets.CheckRow(GamesStrings.LearnRaceChoices, ref learning, GamesStrings.LearnRaceChoicesHelp))
+        {
+            RaceCfg.LearnRaceChoices = learning;
+            C.Save();
+        }
+
+        ImGui.TextDisabled(Loc.Format(GamesStrings.LearnedRacesAndSpotsXY, ChocoboRaceCofferTrial.Races, ChocoboRaceCofferTrial.SpotCount));
+        if (ImGui.Button(GamesStrings.ResetLearnedRaceData))
+        {
+            ImGui.OpenPopup("###SaucyResetRaceLearn");
+        }
+
+        if (ImGui.BeginPopupModal("###SaucyResetRaceLearn", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextWrapped(GamesStrings.ResetLearnedRaceDataConfirm);
+            if (ImGui.Button(GamesStrings.ResetLearnedRaceData))
+            {
+                ChocoboRaceCofferTrial.Reset();
+                ImGui.CloseCurrentPopup();
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button(GamesStrings.Cancel))
+            {
+                ImGui.CloseCurrentPopup();
+            }
+
+            ImGui.EndPopup();
+        }
+
         if (!ChocoboRacingSession.IsEnabled)
         {
             return;

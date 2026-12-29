@@ -48,4 +48,5 @@ public class ChocoboRacingSettings
     public bool SuperSprintAtStart { get; set; }
     public bool ShowSteeringOverlay { get; set; }
     public bool RaceDiagnostics { get; set; } = true;
+    public bool LearnRaceChoices { get; set; } = true;
 }

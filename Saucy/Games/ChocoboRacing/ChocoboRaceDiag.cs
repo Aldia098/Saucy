@@ -165,6 +165,14 @@ internal static unsafe class ChocoboRaceDiag
         Write($"see kind={kind} id={obj.BaseId} name={nameId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} clear={clearance:F2} jump={(jumpable ? 1 : 0)} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}{HeightText(obj.GameObjectId, height, fired: false)}");
     }
 
+    public static void Learn(string line)
+    {
+        if (open)
+        {
+            Write(line);
+        }
+    }
+
     public static void Use(string kind, uint id, float stamina)
     {
         if (!open)

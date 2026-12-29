@@ -107,6 +107,24 @@
   <data name="RecordRaceDiagnosticsHelp" xml:space="preserve">
     <value>Writes compact race lines to the Dalamud log, and a copy under the plugin config folder in RaceDiag. Each line records a trap, coffer, jump, hit, or missed coffer so a miss can be reconstructed later.</value>
   </data>
+  <data name="LearnRaceChoices" xml:space="preserve">
+    <value>Learn race choices</value>
+  </data>
+  <data name="LearnRaceChoicesHelp" xml:space="preserve">
+    <value>Learns coffer jumps, panel width, and boost-panel pickups from clean results and saves them in the plugin config folder. The current rules stay in charge until enough tries agree. Nothing is sent off this PC.</value>
+  </data>
+  <data name="LearnedRacesAndSpotsXY" xml:space="preserve">
+    <value>Learned from {0} races and {1} spots.</value>
+  </data>
+  <data name="ResetLearnedRaceData" xml:space="preserve">
+    <value>Reset learned race data</value>
+  </data>
+  <data name="ResetLearnedRaceDataConfirm" xml:space="preserve">
+    <value>Delete the learned race data and start again from the current rules?</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
   <data name="CyclesThroughEnabledGATEsAirForceOneSliceIsRightAndAnyWayThe" xml:space="preserve">
     <value>Cycles through enabled GATEs: Air Force One, Slice is Right, and Any Way the Wind Blows. Requires MappingTheRealm. Slice also needs Boss Mod and automatic movement. Wind needs automatic movement.</value>
   </data>

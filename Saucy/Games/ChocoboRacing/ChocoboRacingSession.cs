@@ -26,6 +26,12 @@ public sealed class ChocoboRacingModule : Module
 
     public override void Enable()
     {
+        ChocoboRaceCofferTrial.LogSink = line =>
+        {
+            Svc.Log.Information($"[ChocoboRacing][Diag] {line}");
+            ChocoboRaceDiag.Learn(line);
+        };
+        ChocoboRaceCofferTrial.Load(Svc.PluginInterface.GetPluginConfigDirectory());
         ChocoboRaceDriver.EnableHook();
         Svc.Framework.Update += OnFrameworkUpdate;
         Svc.PluginInterface.UiBuilder.Draw += ChocoboRaceOverlay.Draw;
@@ -36,6 +42,7 @@ public sealed class ChocoboRacingModule : Module
         Svc.Framework.Update -= OnFrameworkUpdate;
         Svc.PluginInterface.UiBuilder.Draw -= ChocoboRaceOverlay.Draw;
         ChocoboRacingSession.Reset();
+        ChocoboRaceCofferTrial.Save();
         ChocoboRaceDriver.DisableHook();
     }
 
@@ -221,7 +228,7 @@ internal static unsafe class ChocoboRacingSession
             lastMgp = ChocoboRaceReader.GetMgp();
             progressBeforeRace = RaceChocobo.Progress;
             ChocoboRaceCourse.Reset();
-            ChocoboRaceCofferTrial.BeginRace();
+            ChocoboRaceCofferTrial.BeginRace(Svc.ClientState.TerritoryType);
             ChocoboRaceDiag.Begin();
         }
 
@@ -256,6 +263,7 @@ internal static unsafe class ChocoboRacingSession
         var won = ChocoboRaceReader.TryGetLocalRacer(out var racer) && ChocoboRaceReader.GetPlace(racer) == 1;
         Svc.Log.Information($"[ChocoboRacing] Result: place {ChocoboRaceReader.GetPlace(racer)}, finished {racer.HasFinished}");
         ChocoboRaceDiag.End();
+        ChocoboRaceCofferTrial.EndRace(Cfg.LearnRaceChoices);
         ChocoboRaceLog.Finish();
         if (raceStarted)
         {

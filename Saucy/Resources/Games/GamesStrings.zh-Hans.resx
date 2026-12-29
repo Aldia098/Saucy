@@ -104,6 +104,24 @@
   <data name="RecordRaceDiagnosticsHelp" xml:space="preserve">
     <value>开启后，每场比赛会把陷阱、箱子、跳跃、被撞和漏捡写成普通日志，并在插件配置目录的 RaceDiag 文件夹里另存一份，方便事后查看为什么漏跳或漏捡。</value>
   </data>
+  <data name="LearnRaceChoices" xml:space="preserve">
+    <value>学习比赛选择</value>
+  </data>
+  <data name="LearnRaceChoicesHelp" xml:space="preserve">
+    <value>根据干净的比赛结果学习箱子跳跃、陷阱宽度和加速板拾取，并保存在插件配置目录。证据不足时仍使用当前规则。这些数据不会离开这台电脑。</value>
+  </data>
+  <data name="LearnedRacesAndSpotsXY" xml:space="preserve">
+    <value>已从 {0} 场比赛、{1} 个位置学习。</value>
+  </data>
+  <data name="ResetLearnedRaceData" xml:space="preserve">
+    <value>清除已学习的比赛数据</value>
+  </data>
+  <data name="ResetLearnedRaceDataConfirm" xml:space="preserve">
+    <value>要删除已学习的比赛数据，并重新从当前规则开始吗？</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
   <data name="CyclesThroughEnabledGATEsAirForceOneSliceIsRightAndAnyWayThe" xml:space="preserve">
     <value>轮流参加已启用的机遇任务：空军装甲驾驶员、快刀斩魔、喷风中的幸存者。需要 MappingTheRealm。快刀斩魔还需要 Boss Mod 并开启自动移动。喷风中的幸存者需要开启自动移动。</value>
   </data>

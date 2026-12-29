@@ -351,6 +351,42 @@ namespace Saucy.Resources.Games {
             }
         }
 
+        internal static string LearnRaceChoices {
+            get {
+                return ResourceManager.GetString("LearnRaceChoices", resourceCulture);
+            }
+        }
+
+        internal static string LearnRaceChoicesHelp {
+            get {
+                return ResourceManager.GetString("LearnRaceChoicesHelp", resourceCulture);
+            }
+        }
+
+        internal static string LearnedRacesAndSpotsXY {
+            get {
+                return ResourceManager.GetString("LearnedRacesAndSpotsXY", resourceCulture);
+            }
+        }
+
+        internal static string ResetLearnedRaceData {
+            get {
+                return ResourceManager.GetString("ResetLearnedRaceData", resourceCulture);
+            }
+        }
+
+        internal static string ResetLearnedRaceDataConfirm {
+            get {
+                return ResourceManager.GetString("ResetLearnedRaceDataConfirm", resourceCulture);
+            }
+        }
+
+        internal static string Cancel {
+            get {
+                return ResourceManager.GetString("Cancel", resourceCulture);
+            }
+        }
+
         internal static string CoveringPermissionsToCompare {
             get {
                 return ResourceManager.GetString("CoveringPermissionsToCompare", resourceCulture);
