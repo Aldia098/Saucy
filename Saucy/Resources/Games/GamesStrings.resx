@@ -101,6 +101,12 @@
   <data name="RaceCountUnusedWhileStopAtRank40" xml:space="preserve">
     <value>Races to run and Count wins only are unused while Stop at Rank 40 is on. Racing continues until rank 40.</value>
   </data>
+  <data name="RecordRaceDiagnostics" xml:space="preserve">
+    <value>Record race diagnostics</value>
+  </data>
+  <data name="RecordRaceDiagnosticsHelp" xml:space="preserve">
+    <value>Writes compact race lines to the Dalamud log, and a copy under the plugin config folder in RaceDiag. Each line records a trap, coffer, jump, hit, or missed coffer so a miss can be reconstructed later.</value>
+  </data>
   <data name="CyclesThroughEnabledGATEsAirForceOneSliceIsRightAndAnyWayThe" xml:space="preserve">
     <value>Cycles through enabled GATEs: Air Force One, Slice is Right, and Any Way the Wind Blows. Requires MappingTheRealm. Slice also needs Boss Mod and automatic movement. Wind needs automatic movement.</value>
   </data>

@@ -98,6 +98,12 @@
   <data name="RaceCountUnusedWhileStopAtRank40" xml:space="preserve">
     <value>开启达到 40 级后自动停止时，比赛次数和只计胜场不会生效，会一直比赛到 40 级。</value>
   </data>
+  <data name="RecordRaceDiagnostics" xml:space="preserve">
+    <value>记录比赛诊断日志</value>
+  </data>
+  <data name="RecordRaceDiagnosticsHelp" xml:space="preserve">
+    <value>开启后，每场比赛会把陷阱、箱子、跳跃、被撞和漏捡写成普通日志，并在插件配置目录的 RaceDiag 文件夹里另存一份，方便事后查看为什么漏跳或漏捡。</value>
+  </data>
   <data name="CyclesThroughEnabledGATEsAirForceOneSliceIsRightAndAnyWayThe" xml:space="preserve">
     <value>轮流参加已启用的机遇任务：空军装甲驾驶员、快刀斩魔、喷风中的幸存者。需要 MappingTheRealm。快刀斩魔还需要 Boss Mod 并开启自动移动。喷风中的幸存者需要开启自动移动。</value>
   </data>

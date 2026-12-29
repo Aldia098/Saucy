@@ -107,6 +107,13 @@ public partial class PluginUI
             ImGui.TextDisabled(GamesStrings.RaceCountUnusedWhileStopAtRank40);
         }
 
+        var diagnostics = RaceCfg.RaceDiagnostics;
+        if (Widgets.CheckRow(GamesStrings.RecordRaceDiagnostics, ref diagnostics, GamesStrings.RecordRaceDiagnosticsHelp))
+        {
+            RaceCfg.RaceDiagnostics = diagnostics;
+            C.Save();
+        }
+
         if (!ChocoboRacingSession.IsEnabled)
         {
             return;

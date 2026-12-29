@@ -47,4 +47,5 @@ public class ChocoboRacingSettings
     public List<uint> ExcludedAbilities { get; set; } = [];
     public bool SuperSprintAtStart { get; set; }
     public bool ShowSteeringOverlay { get; set; }
+    public bool RaceDiagnostics { get; set; } = true;
 }
