@@ -201,6 +201,8 @@ internal static unsafe class ChocoboRacingSession
         lastTerritory = territory;
         ChocoboRaceLog.Reset();
         ChocoboRaceCourse.Reset();
+        ChocoboRaceCourse.Preload(territory);
+        ChocoboRaceDiag.End();
         raceStarted = false;
         resultHandled = false;
         if (cooldownArmed)
@@ -219,6 +221,7 @@ internal static unsafe class ChocoboRacingSession
             lastMgp = ChocoboRaceReader.GetMgp();
             progressBeforeRace = RaceChocobo.Progress;
             ChocoboRaceCourse.Reset();
+            ChocoboRaceDiag.Begin();
         }
 
         if (raceStarted)
@@ -251,6 +254,7 @@ internal static unsafe class ChocoboRacingSession
 
         var won = ChocoboRaceReader.TryGetLocalRacer(out var racer) && ChocoboRaceReader.GetPlace(racer) == 1;
         Svc.Log.Information($"[ChocoboRacing] Result: place {ChocoboRaceReader.GetPlace(racer)}, finished {racer.HasFinished}");
+        ChocoboRaceDiag.End();
         ChocoboRaceLog.Finish();
         if (raceStarted)
         {

@@ -339,6 +339,18 @@ namespace Saucy.Resources.Games {
             }
         }
 
+        internal static string RecordRaceDiagnostics {
+            get {
+                return ResourceManager.GetString("RecordRaceDiagnostics", resourceCulture);
+            }
+        }
+
+        internal static string RecordRaceDiagnosticsHelp {
+            get {
+                return ResourceManager.GetString("RecordRaceDiagnosticsHelp", resourceCulture);
+            }
+        }
+
         internal static string CoveringPermissionsToCompare {
             get {
                 return ResourceManager.GetString("CoveringPermissionsToCompare", resourceCulture);

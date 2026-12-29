@@ -143,7 +143,11 @@ internal static unsafe class ChocoboRaceCourse
                 continue;
             }
 
-            course.Along = [.. lanes.Select(lane => GateAlong(lane, course.Gates))];
+            if (course.Along.Length == 0)
+            {
+                course.Along = [.. lanes.Select(lane => GateAlong(lane, course.Gates))];
+            }
+
             current = course;
             currentLanes = lanes;
             Svc.Log.Debug($"[ChocoboRacing] Course {course.Name} with {course.Gates.Count} gates");
@@ -191,15 +195,26 @@ internal static unsafe class ChocoboRaceCourse
         return result;
     }
 
+    // Lane files and course gates are read before the race starts, so the first racing frame does not hitch.
+    public static void Preload(uint territory)
+    {
+        if (!ChocoboRaceTrack.IsRaceTerritory(territory))
+        {
+            return;
+        }
+
+        ChocoboRaceTrack.TryGetLanes(territory, out _);
+        GetCourses(territory);
+    }
+
     private static List<Course> GetCourses(uint territory)
     {
-        if (Courses.TryGetValue(territory, out var cached))
+        if (Courses.TryGetValue(territory, out var cached) && cached.Count > 0)
         {
             return cached;
         }
 
         var courses = new List<Course>();
-        Courses[territory] = courses;
         try
         {
             var bg = Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.Bg.ExtractText();
@@ -232,11 +247,19 @@ internal static unsafe class ChocoboRaceCourse
                     .ToList();
                 if (layoutIds.Count > 0 && gates.Count > 0)
                 {
-                    courses.Add(new Course(layer.Name, layoutIds, gates));
+                    var course = new Course(layer.Name, layoutIds, gates)
+                    {
+                        Along = [.. lanes.Select(lane => GateAlong(lane, gates))],
+                    };
+                    courses.Add(course);
                 }
             }
 
             Svc.Log.Debug($"[ChocoboRacing] {courses.Count} courses loaded for territory {territory}");
+            if (courses.Count > 0)
+            {
+                Courses[territory] = courses;
+            }
         }
         catch (Exception ex)
         {
