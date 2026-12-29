@@ -39,6 +39,8 @@ internal static unsafe class ChocoboRaceDiag
     private static string lastReason = "";
     private static string lastNear = "none";
     private static bool haveSample;
+    private static long lastStaminaSampleAt;
+    private const uint SuperSprintFlag = 1u << 23;
 
     private readonly record struct TrackedPickup(string Kind, uint DataId, float Gap, float Lateral, bool Done, int Stamp);
 
@@ -59,6 +61,7 @@ internal static unsafe class ChocoboRaceDiag
         FiredJumps.Clear();
         lastNear = "none";
         haveSample = false;
+        lastStaminaSampleAt = 0;
         Seen.Clear();
         Pickups.Clear();
         Pending.Clear();
@@ -73,7 +76,8 @@ internal static unsafe class ChocoboRaceDiag
             Svc.Log.Error(ex, "[ChocoboRacing] Could not open the race diagnostic file");
         }
 
-        Write($"start terr={Svc.ClientState.TerritoryType} lane={ChocoboRaceDriver.CurrentLane} spd={ChocoboRaceDriver.CurrentSpeed:F1}");
+        var cfg = C.ChocoboRacing;
+        Write($"start terr={Svc.ClientState.TerritoryType} lane={ChocoboRaceDriver.CurrentLane} spd={ChocoboRaceDriver.CurrentSpeed:F1} dyn={(cfg.DynamicStaminaManagement ? 1 : 0)} ssstart={(cfg.SuperSprintAtStart ? 1 : 0)} final={cfg.FinalSprintPercent}");
     }
 
     public static void End()
@@ -130,6 +134,17 @@ internal static unsafe class ChocoboRaceDiag
 
         var nameId = obj is IBattleNpc npc ? npc.NameId : 0;
         Write($"see kind={kind} id={obj.BaseId} name={nameId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} clear={clearance:F2} jump={(jumpable ? 1 : 0)} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
+    }
+
+    public static void Use(string kind, uint id, float stamina)
+    {
+        if (!open)
+        {
+            return;
+        }
+
+        Write($"use kind={kind} id={id} stamina={stamina:F1} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
+        Flush();
     }
 
     public static void Act(string kind, ulong oid, float gap, float lateral, int lane, string why, float clear = 0f)
@@ -200,7 +215,14 @@ internal static unsafe class ChocoboRaceDiag
             var harmful = added & HarmfulFlags;
             var buffs = added & BeneficialFlags;
             var staminaDrop = lastStamina - stamina;
-            if (harmful != 0 || staminaDrop >= 8f)
+            var superSprint = (flags & SuperSprintFlag) != 0;
+            // Super Sprint drains stamina faster than a red panel. A drop while it is active is not a trap hit.
+            if (harmful == 0 && staminaDrop >= 8f && superSprint)
+            {
+                Write($"drain stamina={stamina:F1} drop={staminaDrop:F1} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} why=supersprint");
+                Flush();
+            }
+            else if (harmful != 0 || staminaDrop >= 8f)
             {
                 Write($"hit add={added:X} flags={flags:X} names={StatusNames(added, staminaDrop)} stamina={stamina:F1} drop={staminaDrop:F1} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} near={lastNear} why={lastReason}");
                 Flush();
@@ -249,6 +271,14 @@ internal static unsafe class ChocoboRaceDiag
             var why = held != 0 ? "holding" : pickup.Gap > -1.2f ? "gone" : "passed";
             Write($"miss kind={pickup.Kind} id={pickup.DataId} oid={oid:X} gap={pickup.Gap:F2} lat={pickup.Lateral:F2} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} why={why}");
             Flush();
+        }
+
+        var now = Environment.TickCount64;
+        if (lastStaminaSampleAt == 0 || now - lastStaminaSampleAt >= 3000)
+        {
+            lastStaminaSampleAt = now;
+            var progress = ChocoboRaceReader.GetProgressPercent();
+            Write($"stam stamina={stamina:F1} progress={progress:F1} sprint={(((flags & (1u << 2)) != 0) ? 1 : 0)} super={(((flags & SuperSprintFlag) != 0) ? 1 : 0)} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
         }
 
         lastFlags = flags;

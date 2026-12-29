@@ -70,7 +70,8 @@ internal static unsafe class ChocoboRaceDriver
     private const float CornerMinSaving = 1.5f; // yalms the inside lane must save over that stretch to count as a corner
     private const float CornerSwitchMargin = 0.5f; // yalms another lane must be shorter by to become the inside lane
     private const long InsideLaneCheckMs = 250;
-    private const float TargetRange = 60f; // yalms ahead to go for a panel or box
+    private const float TargetRange = 60f; // yalms ahead to commit to a panel or box
+    private const float PickupLookRange = 90f; // coffers are seen before a far monster dodge at about 74 yalms
     private const float HazardRange = 120f; // higher-class chocobos are faster, so traps and hazards are seen earlier
     private const float CloseHazardGap = 42f; // inside this, an overlapping hazard is handled before a coffer
     private const float HazardClusterGap = 14f; // panels or hazards this close along the track are one wall or pack
@@ -564,9 +565,16 @@ internal static unsafe class ChocoboRaceDriver
         var progress = ChocoboRaceReader.GetProgressPercent();
         var stamina = ChocoboRaceReader.GetStaminaPercent(racer);
         if (ChocoboRaceReader.HasStatus(racer, Tireless) || ChocoboRaceReader.HasStatus(racer, SuperSprint) ||
-            racer.HasStatus(SprintBoost) || progress >= Cfg.FinalSprintPercent)
+            racer.HasStatus(SprintBoost))
         {
             return true;
+        }
+
+        // FinalSprintPercent used to force the sprint even when the stamina left could not cover the finish.
+        // Keep the sprint only while the remaining stamina still covers the track left, with a small reserve.
+        if (progress >= Cfg.FinalSprintPercent)
+        {
+            return stamina > 3f && stamina + 4f >= 100f - progress;
         }
 
         if (stamina <= 3)
@@ -936,8 +944,10 @@ internal static unsafe class ChocoboRaceDriver
                 // Keep a coffer until the chocobo is past it. A trap on the way, including one already
                 // inside 10 yalms, cancels the detour so the chocobo does not run through it.
                 var stillClose = keptTarget.Gap > -2.5f;
+                // A hazard on the current lane still cancels the coffer only when it is close.
+                // A farther monster beside the chocobo used to drop the coffer even when the path to it was the other way.
                 var trapOnPath = PathBlocked(ahead, Math.Max(keptTarget.Gap, 0.1f), lateral, keptTarget.Lateral) ||
-                                 ahead.Any(t => t.Bad && t.Gap > -1f && t.Gap < keptTarget.Gap + 1.5f && OverlapsPath(t, lateral));
+                                 ahead.Any(t => t.Bad && t.Gap > -1f && t.Gap <= CloseHazardGap && OverlapsPath(t, lateral));
                 if (stillClose && !trapOnPath)
                 {
                     committed = true;
@@ -1041,7 +1051,7 @@ internal static unsafe class ChocoboRaceDriver
             }
 
             if (!TryMeasure(lanes, obj.Position, out var gap, out var distance, out var lateral) ||
-                gap > TargetRange || gap < -2.5f)
+                gap > PickupLookRange || gap < -2.5f)
             {
                 continue;
             }
@@ -1411,7 +1421,7 @@ internal static unsafe class ChocoboRaceDriver
         pickupLateral = lateral;
         foreach (var pickup in ahead)
         {
-            if (pickup.Bad || pickup.Gap > TargetRange || !CanReachPickup(pickup, lateral) ||
+            if (pickup.Bad || pickup.Gap > PickupLookRange || !CanReachPickup(pickup, lateral) ||
                 PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral))
             {
                 continue;
@@ -1495,9 +1505,27 @@ internal static unsafe class ChocoboRaceDriver
     // A purple or red panel or a hazard nearer than the target, on the way from the chocobo to it.
     private static bool PathBlocked(List<RaceTarget> ahead, float gap, float from, float to)
     {
-        return ahead.Any(t => t.Bad && t.Gap < gap && t.Gap > -1f &&
-                              t.Lateral >= MathF.Min(from, to) - t.Clearance &&
-                              t.Lateral <= MathF.Max(from, to) + t.Clearance);
+        var lo = MathF.Min(from, to);
+        var hi = MathF.Max(from, to);
+        return ahead.Any(t =>
+        {
+            if (!t.Bad || t.Gap >= gap || t.Gap <= -1f)
+            {
+                return false;
+            }
+
+            var between = t.Lateral > lo + 0.2f && t.Lateral < hi - 0.2f;
+            var overlapsDestination = MathF.Abs(t.Lateral - to) < t.Clearance;
+            // A monster between the chocobo and the coffer is a real crossing and still blocks.
+            if (between)
+            {
+                return true;
+            }
+
+            // A hazard on the far side that will pass well before the coffer used to block the choice
+            // until gap 10. It does not block once it is more than 22 yalms ahead of the coffer.
+            return overlapsDestination && gap - t.Gap <= 5f;
+        });
     }
 
     private static bool LaneBlocked(List<RaceTarget> ahead, int lane, float aroundGap)
@@ -1543,8 +1571,10 @@ internal static unsafe class ChocoboRaceDriver
     {
         if (inAir)
         {
-            var lead = JumpLead(7f);
-            var fired = JumpNow(impactGap, 7f);
+            // A flying coffer missed when the jump started at impact 4.8. The coffer that was collected
+            // started at 5.6, so the lead floor is raised to match that jump.
+            var lead = JumpLead(8.2f);
+            var fired = JumpNow(impactGap, 8.2f);
             ChocoboRaceDiag.Jump(commitment?.Id ?? 0, impactGap, impactGap, lead, fired, JumpWhy(impactGap, lead, fired, "coffer"));
         }
     }
@@ -1618,6 +1648,12 @@ internal static unsafe class ChocoboRaceDriver
     {
         var currentLane = (int)MathF.Round(lateral);
         var best = -1;
+        // A coffer already in sight decides a tied dodge. The middle-lane tie break sent the chocobo
+        // to lane 4, and the monster then sat between lane 4 and the coffer on lane 0.
+        var pickup = ahead.Where(t => !t.Bad && t.Gap > threat.Gap - 8f && t.Gap < threat.Gap + 24f)
+            .OrderBy(t => t.Gap)
+            .Select(t => (float?)t.Lateral)
+            .FirstOrDefault();
         for (var lane = 0; lane <= last; lane++)
         {
             if (LaneBlocked(ahead, lane, threat.Gap))
@@ -1625,9 +1661,12 @@ internal static unsafe class ChocoboRaceDriver
                 continue;
             }
 
-            if (best < 0 ||
-                Math.Abs(lane - currentLane) < Math.Abs(best - currentLane) ||
-                (Math.Abs(lane - currentLane) == Math.Abs(best - currentLane) && Math.Abs(lane * 2 - last) < Math.Abs(best * 2 - last)))
+            var nearer = best < 0 || Math.Abs(lane - currentLane) < Math.Abs(best - currentLane);
+            var tied = best >= 0 && Math.Abs(lane - currentLane) == Math.Abs(best - currentLane);
+            var prefer = pickup is { } aim
+                ? MathF.Abs(lane - aim) < MathF.Abs(best - aim)
+                : Math.Abs(lane * 2 - last) < Math.Abs(best * 2 - last);
+            if (nearer || (tied && prefer))
             {
                 best = lane;
             }
@@ -1676,6 +1715,7 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         director->UseItem(itemId);
+        ChocoboRaceDiag.Use("item", itemId, ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Debug($"[ChocoboRacing] Used race item {itemId}");
     }
 
@@ -1745,6 +1785,7 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         director->UseAbility(abilityId);
+        ChocoboRaceDiag.Use("ability", abilityId, ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Debug($"[ChocoboRacing] Used race ability {abilityId}");
         return true;
     }
@@ -1811,7 +1852,9 @@ internal static unsafe class ChocoboRaceDriver
             >= 13 and <= 15 => ChocoboRaceReader.HasStatus(racer, Frenzied) || stamina < 60,
             >= 16 and <= 18 or >= 22 and <= 27 or >= 48 and <= 50 or >= 55 and <= 57 => RivalsWithin(CrowdRange) >= 1,
             >= 19 and <= 21 or >= 52 and <= 54 => ChocoboRaceReader.GetPlace(racer) > 1,
-            SuperSprintAbility => Cfg.SuperSprintAtStart || progress > 80,
+            // Super Sprint burns the rest of the stamina in a few seconds. Using it at 4 to 28 stamina
+            // emptied the bird well before the finish.
+            SuperSprintAbility => (Cfg.SuperSprintAtStart || progress > 80) && stamina >= 35f && stamina >= 100f - progress + 8f,
             _ => true
         };
     }
