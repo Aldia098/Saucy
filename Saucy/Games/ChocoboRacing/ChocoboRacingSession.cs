@@ -276,7 +276,8 @@ internal static unsafe class ChocoboRacingSession
         addon->LeaveButton->ClickAddonButton(&addon->AtkUnitBase);
         cooldownArmed = true;
         rankCheckPending = true;
-        if (Cfg.RankGoal == 0 && RemainingRaces == 0 && !GoldSaucerGateRunner.Owns(ModuleNames.ChocoboRacing))
+        // Stop at Rank 40 sets an effective rank goal while RankGoal stays 0. The race-count limit must not end that run.
+        if (EffectiveRankGoal == 0 && RemainingRaces == 0 && !GoldSaucerGateRunner.Owns(ModuleNames.ChocoboRacing))
         {
             finishPending = true;
         }

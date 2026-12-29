@@ -96,7 +96,10 @@
     <value>Stop at Rank 40</value>
   </data>
   <data name="StopAtRank40Help" xml:space="preserve">
-    <value>Turns Chocobo Racing off once the racing chocobo reaches rank 40, including when it is already rank 40 before the next race. Auto-breed to Pedigree 9 still races to the rank that run needs.</value>
+    <value>Turns Chocobo Racing off once the racing chocobo reaches rank 40, including when it is already rank 40 before the next race. While this is on, racing ignores Races to run and Count wins only. Auto-breed to Pedigree 9 still races to the rank that run needs.</value>
+  </data>
+  <data name="RaceCountUnusedWhileStopAtRank40" xml:space="preserve">
+    <value>Races to run and Count wins only are unused while Stop at Rank 40 is on. Racing continues until rank 40.</value>
   </data>
   <data name="CyclesThroughEnabledGATEsAirForceOneSliceIsRightAndAnyWayThe" xml:space="preserve">
     <value>Cycles through enabled GATEs: Air Force One, Slice is Right, and Any Way the Wind Blows. Requires MappingTheRealm. Slice also needs Boss Mod and automatic movement. Wind needs automatic movement.</value>
