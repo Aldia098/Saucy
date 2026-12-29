@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Saucy.ChocoboRacing;
 
@@ -52,13 +53,16 @@ internal static class ChocoboRaceCofferTrial
         public float HitCount { get; set; }
         public float EdgePasses { get; set; }
         public float JumpLeadAdd { get; set; }
+        public float JumpLeadPasses { get; set; }
         public float StepTries { get; set; }
         public float StepHits { get; set; }
         public float StepHitOffset { get; set; }
         public float StepMissOffset { get; set; }
         public int Tries { get; set; }
         public int Seen { get; set; }
+        [JsonIgnore]
         public int LastDecayRace { get; set; }
+        [JsonIgnore]
         public int LastSeenRace { get; set; }
     }
 
@@ -109,6 +113,8 @@ internal static class ChocoboRaceCofferTrial
     private static int races;
     private static int raceSerial;
     private static int updatedThisRace;
+    private static long ownSprintAt;
+    private static long ownStaminaAt;
 
     public static int Races => races;
     public static int SpotCount => Spots.Count;
@@ -119,6 +125,7 @@ internal static class ChocoboRaceCofferTrial
         folder = configFolder;
         Spots.Clear();
         races = 0;
+        raceSerial = 0;
         loaded = true;
         LastLoadNote = "";
         var path = Path.Combine(folder, FileName);
@@ -224,6 +231,8 @@ internal static class ChocoboRaceCofferTrial
         lastHeld = 0;
         lastStamina = -1f;
         lastFlags = 0;
+        ownSprintAt = 0;
+        ownStaminaAt = 0;
         updatedThisRace = 0;
         if (learning)
         {
@@ -253,6 +262,33 @@ internal static class ChocoboRaceCofferTrial
     public static void NoteMonster(float lateral, float gap) => Monsters.Add(new Nearby(lateral, gap));
 
     public static void NoteRacer(float lateral, float gap) => Racers.Add(new Nearby(lateral, gap));
+
+    // A sprint or stamina rise within about 1 s of our own item or ability is not a panel pickup.
+    public static void NoteOwnItem(uint itemId)
+    {
+        if (itemId is 3)
+        {
+            ownSprintAt = Environment.TickCount64;
+        }
+
+        if (itemId is 1 or 2 or 10)
+        {
+            ownStaminaAt = Environment.TickCount64;
+        }
+    }
+
+    public static void NoteOwnAbility(uint abilityId)
+    {
+        if (abilityId is >= 1 and <= 3 or 58 or >= 52 and <= 54)
+        {
+            ownSprintAt = Environment.TickCount64;
+        }
+
+        if (abilityId is >= 4 and <= 6 or >= 10 and <= 15 or >= 48 and <= 50 or >= 52 and <= 54)
+        {
+            ownStaminaAt = Environment.TickCount64;
+        }
+    }
 
     public static void Note(ulong oid, uint dataId, float lateral, float gap, float speed, float x, float z, string mode)
     {
@@ -377,7 +413,10 @@ internal static class ChocoboRaceCofferTrial
                 live.Unseen++;
             }
 
-            if (live.Gap > 0.4f && live.Unseen < 2)
+            // A boost flag can arrive while the panel is still a few yalms ahead, and a late flag
+            // can arrive after the panel is beside us. Settle a miss only once it is clearly passed.
+            var boostOpen = live.Mode == "boost" && live.Gap > -1.0f && live.Unseen < 2;
+            if (boostOpen || (live.Mode != "boost" && live.Gap > 0.4f && live.Unseen < 2))
             {
                 continue;
             }
@@ -390,12 +429,12 @@ internal static class ChocoboRaceCofferTrial
 
             if (live.Mode == "trap" && !live.Hit)
             {
-                RecordCleanPass(territory, live.DataId, live.X, live.Z, MathF.Abs(ourLateral - live.Lateral));
+                RecordCleanPass(territory, live.DataId, live.X, live.Z, MathF.Abs(ourLateral - live.Lateral), live.Jumped);
             }
             else if (live.Mode == "boost")
             {
                 var offset = MathF.Abs(ourLateral - live.Lateral);
-                if (offset <= 1.5f)
+                if (offset <= 2.5f)
                 {
                     RecordBoost(territory, live.DataId, live.X, live.Z, offset, stepped: false);
                 }
@@ -424,9 +463,12 @@ internal static class ChocoboRaceCofferTrial
             BlameNearby(territory, ourLateral, drop);
         }
 
-        if (learning && (rise >= 4f || (added & SprintFlag) != 0))
+        var now = Environment.TickCount64;
+        var sprint = (added & SprintFlag) != 0 && now - ownSprintAt >= 1000;
+        var staminaGain = rise >= 4f && now - ownStaminaAt >= 1000;
+        if (learning && (sprint || staminaGain))
         {
-            ConfirmBoost(territory, ourLateral, rise >= 4f, (added & SprintFlag) != 0);
+            ConfirmBoost(territory, ourLateral, staminaGain, sprint);
         }
 
         lastStamina = stamina;
@@ -605,7 +647,7 @@ internal static class ChocoboRaceCofferTrial
         }
 
         return string.Create(CultureInfo.InvariantCulture,
-            $"kind={spot.Kind} tries={spot.Tries} jump={spot.JumpPicks:F1}/{spot.JumpTries:F1} nojump={spot.NoJumpPicks:F1}/{spot.NoJumpTries:F1} hitWidth={spot.HitWidth:F2} hitGap={spot.HitGap:F2} hits={spot.HitCount:F1} leadAdd={spot.JumpLeadAdd:F2} step={spot.StepHits:F1}/{spot.StepTries:F1}");
+            $"kind={spot.Kind} tries={spot.Tries} jump={spot.JumpPicks:F1}/{spot.JumpTries:F1} nojump={spot.NoJumpPicks:F1}/{spot.NoJumpTries:F1} hitWidth={spot.HitWidth:F2} hitGap={spot.HitGap:F2} hits={spot.HitCount:F1} leadAdd={spot.JumpLeadAdd:F2} step={spot.StepHits:F1}/{spot.StepTries:F1} hitOff={spot.StepHitOffset:F2} missOff={spot.StepMissOffset:F2}");
     }
 
     public static float LearnedWidth(uint territory, uint dataId, float x, float z, float fallback)
@@ -679,6 +721,7 @@ internal static class ChocoboRaceCofferTrial
         if (jumped)
         {
             spot.JumpLeadAdd = Math.Min(1.5f, spot.JumpLeadAdd + 0.35f);
+            spot.JumpLeadPasses = 0f;
         }
 
         spot.Tries++;
@@ -686,7 +729,7 @@ internal static class ChocoboRaceCofferTrial
         dirty = true;
     }
 
-    public static void RecordCleanPass(uint territory, uint dataId, float x, float z, float width)
+    public static void RecordCleanPass(uint territory, uint dataId, float x, float z, float width, bool jumped = false)
     {
         var spot = Touch(territory, dataId, x, z, "trap");
         var edge = spot.HitWidth > 0f ? spot.HitWidth : width;
@@ -698,6 +741,16 @@ internal static class ChocoboRaceCofferTrial
                 spot.HitWidth = Math.Max(0f, spot.HitWidth - 0.15f);
                 spot.HitGap = Math.Max(0f, spot.HitGap - 0.1f);
                 spot.EdgePasses = 0f;
+            }
+        }
+
+        if (jumped && spot.JumpLeadAdd > 0f)
+        {
+            spot.JumpLeadPasses++;
+            if (spot.JumpLeadPasses >= 4f)
+            {
+                spot.JumpLeadAdd = Math.Max(0f, spot.JumpLeadAdd - 0.10f);
+                spot.JumpLeadPasses = 0f;
             }
         }
 
@@ -713,11 +766,16 @@ internal static class ChocoboRaceCofferTrial
         if (stepped)
         {
             spot.StepHits++;
-            spot.StepHitOffset = spot.StepHitOffset <= 0f ? offset : Math.Max(spot.StepHitOffset, offset);
+            // A farther hit widens the learned edge. Later closer hits pull a one-off extreme back.
+            spot.StepHitOffset = spot.StepHitOffset <= 0f || offset >= spot.StepHitOffset
+                ? offset
+                : spot.StepHitOffset + (offset - spot.StepHitOffset) * 0.25f;
         }
         else
         {
-            spot.StepMissOffset = spot.StepMissOffset <= 0f ? offset : Math.Min(spot.StepMissOffset, offset);
+            spot.StepMissOffset = spot.StepMissOffset <= 0f || offset <= spot.StepMissOffset
+                ? offset
+                : spot.StepMissOffset + (offset - spot.StepMissOffset) * 0.25f;
         }
 
         spot.Tries++;
@@ -842,7 +900,13 @@ internal static class ChocoboRaceCofferTrial
         var bestScore = float.MaxValue;
         foreach (var live in LivePanels.Values)
         {
-            if (live.Mode != "boost" || live.Done || live.Gap > 1.2f || live.Gap < -1.5f)
+            if (live.Mode != "boost" || live.Done || live.Gap > 6.5f || live.Gap < -1.5f)
+            {
+                continue;
+            }
+
+            var offset = MathF.Abs(ourLateral - live.Lateral);
+            if (offset > 2.5f)
             {
                 continue;
             }
@@ -854,7 +918,7 @@ internal static class ChocoboRaceCofferTrial
                 continue;
             }
 
-            var score = MathF.Abs(live.Gap) + MathF.Abs(ourLateral - live.Lateral);
+            var score = MathF.Abs(live.Gap) + offset;
             if (score < bestScore)
             {
                 best = live;
@@ -959,6 +1023,7 @@ internal static class ChocoboRaceCofferTrial
         spot.EdgePasses *= Decay;
         spot.StepTries *= Decay;
         spot.StepHits *= Decay;
+        spot.JumpLeadPasses *= Decay;
     }
 
     private static void NoteChange(Spot spot, string fallback, string learned, float tries)
@@ -1018,6 +1083,12 @@ internal static class ChocoboRaceCofferTrial
     private static void Apply(FileModel model)
     {
         races = Math.Max(0, model.Races);
+        foreach (var spot in model.Spots)
+        {
+            spot.LastDecayRace = 0;
+            spot.LastSeenRace = 0;
+        }
+
         Spots.AddRange(model.Spots);
     }
 

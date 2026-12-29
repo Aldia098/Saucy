@@ -1870,6 +1870,7 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         director->UseItem(itemId);
+        ChocoboRaceCofferTrial.NoteOwnItem(itemId);
         ChocoboRaceDiag.Use("item", itemId, ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Debug($"[ChocoboRacing] Used race item {itemId}");
     }
@@ -1940,6 +1941,7 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         director->UseAbility(abilityId);
+        ChocoboRaceCofferTrial.NoteOwnAbility(abilityId);
         ChocoboRaceDiag.Use("ability", abilityId, ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Debug($"[ChocoboRacing] Used race ability {abilityId}");
         return true;
