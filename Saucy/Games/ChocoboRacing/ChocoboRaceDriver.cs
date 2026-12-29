@@ -263,6 +263,7 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         var ourLateral = ChocoboRaceTrack.TryGetLateral(lanes, Player.Position, out var measured) ? measured : CurrentLane;
+        NoteNearbyCauses(lanes);
         if (hasRacer)
         {
             ChocoboRaceCofferTrial.Observe(Svc.ClientState.TerritoryType, ChocoboRaceReader.GetStaminaPercent(racer), racer.StatusFlags, ourLateral, Cfg.LearnRaceChoices);
@@ -1650,6 +1651,27 @@ internal static unsafe class ChocoboRaceDriver
         return insideLane;
     }
 
+    private static void NoteNearbyCauses(List<List<Vector3>> lanes)
+    {
+        var self = Player.Object?.EntityId;
+        foreach (var obj in Svc.Objects)
+        {
+            if (!TryMeasure(lanes, obj.Position, out var gap, out _, out var lateral))
+            {
+                continue;
+            }
+
+            if (ChocoboRaceTrack.IsHazard(obj))
+            {
+                ChocoboRaceCofferTrial.NoteMonster(lateral, gap);
+            }
+            else if (obj.BaseId == ChocoboRaceTrack.RacingChocoboDataId && obj.OwnerId != self)
+            {
+                ChocoboRaceCofferTrial.NoteRacer(lateral, gap);
+            }
+        }
+    }
+
     private static bool SkipLearnedCoffer(RaceTarget pickup) =>
         ChocoboRaceCofferTrial.ShouldSkipLive(Cfg.LearnRaceChoices, pickup.Id);
 
@@ -1731,7 +1753,7 @@ internal static unsafe class ChocoboRaceDriver
                 var fired = panel ? JumpNowLead(impact, lead) : JumpNow(impact, JumpOverDistance);
                 if (fired && panel)
                 {
-                    ChocoboRaceCofferTrial.NotePanelJump(threat.Id, lead);
+                    ChocoboRaceCofferTrial.NotePanelJump(threat.Id, impact);
                 }
                 ChocoboRaceDiag.Jump(threat.Id, threat.Gap, impact, lead, fired, JumpWhy(impact, lead, fired, "lead"));
             }
