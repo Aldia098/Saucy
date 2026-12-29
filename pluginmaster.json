@@ -4,9 +4,9 @@
     "Name": "Saucy",
     "Punchline": "When working for MGP is too much effort.",
     "Description": "Automates Gold Saucer games: Triple Triad, GATEs, the arcade machines, Chocobo Racing and Breeding, Doman Mahjong, Keybound Brawler, and Mini and Jumbo Cactpot. Tracks your MGP and stats. Personal build with Chocobo Racing item and ability use.",
-    "Changelog": "Chocobo Racing learns coffer, trap, and boost-panel choices from clean race results and saves them on this PC.",
+    "Changelog": "Chocobo Racing jumps high coffers earlier so the bird is already in the air when the coffer can be taken. A far moving monster no longer drops a coffer just because of where it is now, and a close pair of red panels prefers a clear lane or a second jump that is not held back by the jump delay.",
     "InternalName": "Saucy",
-    "AssemblyVersion": "2.3.0.12",
+    "AssemblyVersion": "2.3.0.13",
     "RepoUrl": "https://github.com/Aldia098/Saucy",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
@@ -20,9 +20,9 @@
     ],
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.12/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.12/latest.zip",
-    "DownloadLinkTesting": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.12/latest.zip",
-    "LastUpdate": 1798529148
+    "DownloadLinkInstall": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.13/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.13/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.13/latest.zip",
+    "LastUpdate": 1798530795
   }
 ]

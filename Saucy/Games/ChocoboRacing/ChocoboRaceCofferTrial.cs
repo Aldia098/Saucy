@@ -12,7 +12,7 @@ namespace Saucy.ChocoboRacing;
 // A red or purple panel never gets a smaller safe zone than the default, and a few clean passes cannot shrink it.
 internal static class ChocoboRaceCofferTrial
 {
-    public const int FileVersion = 1;
+    public const int FileVersion = 2;
     public const string FileName = "ChocoboRaceLearn.json";
 
     private const float Decay = 0.92f;
@@ -25,6 +25,8 @@ internal static class ChocoboRaceCofferTrial
     private const uint HarmfulFlags = (1u << 6) | (1u << 7) | (1u << 8) | (1u << 9) | (1u << 10);
     private const uint SprintFlag = 1u << 2;
     private const uint SuperSprintFlag = 1u << 23;
+    private static readonly float[] TakeoffBuckets = [0.10f, 0.30f, 0.45f, 0.60f];
+    private const int DefaultTakeoffBucket = 2;
 
     public sealed class Spot
     {
@@ -60,6 +62,9 @@ internal static class ChocoboRaceCofferTrial
         public float StepMissOffset { get; set; }
         public int Tries { get; set; }
         public int Seen { get; set; }
+        public float[] TakeoffTries { get; set; } = [0f, 0f, 0f, 0f];
+        public float[] TakeoffPicks { get; set; } = [0f, 0f, 0f, 0f];
+        public int TakeoffBucket { get; set; } = DefaultTakeoffBucket;
         [JsonIgnore]
         public int LastDecayRace { get; set; }
         [JsonIgnore]
@@ -90,6 +95,9 @@ internal static class ChocoboRaceCofferTrial
         public int Unseen;
         public long ResolvedAt;
         public bool FollowOpen;
+        public bool JumpSuppressed;
+        public int TakeoffBucket = DefaultTakeoffBucket;
+        public bool TakeoffChosen;
     }
 
     private readonly record struct Nearby(float Lateral, float Gap);
@@ -100,12 +108,10 @@ internal static class ChocoboRaceCofferTrial
     private static readonly List<Nearby> Monsters = [];
     private static readonly List<Nearby> Racers = [];
     private static readonly HashSet<ulong> SeenThisFrame = [];
-    private static readonly List<string> Changes = [];
+    private static readonly HashSet<string> Changes = [];
     private static string folder = "";
     private static bool loaded;
     private static bool dirty;
-    private static bool nextRaceJumps;
-    private static bool raceJumps;
     private static byte lastHeld;
     private static float lastStamina = -1f;
     private static uint lastFlags;
@@ -220,8 +226,6 @@ internal static class ChocoboRaceCofferTrial
     public static void BeginRace(uint territory, bool learning)
     {
         raceTerritory = territory;
-        raceJumps = nextRaceJumps;
-        nextRaceJumps = !nextRaceJumps;
         LiveCoffers.Clear();
         LivePanels.Clear();
         Monsters.Clear();
@@ -333,12 +337,22 @@ internal static class ChocoboRaceCofferTrial
         }
     }
 
-    public static void NoteCofferJump(ulong oid, float gap)
+    public static void NoteCofferJump(ulong oid, float gap, int bucket)
     {
         if (LiveCoffers.TryGetValue(oid, out var live))
         {
             live.Jumped = true;
             live.JumpGap = gap;
+            live.TakeoffBucket = bucket;
+            live.JumpSuppressed = false;
+        }
+    }
+
+    public static void NoteCofferJumpSuppressed(ulong oid)
+    {
+        if (LiveCoffers.TryGetValue(oid, out var live) && !live.Jumped)
+        {
+            live.JumpSuppressed = true;
         }
     }
 
@@ -482,35 +496,28 @@ internal static class ChocoboRaceCofferTrial
             return (false, "");
         }
 
-        var fallback = raceJumps;
-        if (!learning || !TrySpot(territory, dataId, x, z, out var spot))
+        // A high coffer is jumped by default. No-jump is used only after real pickups without a jump.
+        if (!learning || !TrySpot(territory, dataId, x, z, out var spot) || spot.NoJumpPicks < 2f || spot.NoJumpTries < 2f)
         {
-            return (fallback, fallback ? "jump" : "nojump");
+            return (true, "jump");
         }
 
         var jumpRate = Rate(spot.JumpPicks, spot.JumpTries);
         var noJumpRate = Rate(spot.NoJumpPicks, spot.NoJumpTries);
-        if (spot.JumpTries < 2f || spot.NoJumpTries < 2f || MathF.Abs(jumpRate - noJumpRate) < 0.2f)
+        if (spot.JumpTries < 2f || noJumpRate < jumpRate + 0.2f)
         {
-            return (fallback, fallback ? "jump" : "nojump");
+            return (true, "jump");
         }
 
-        var learned = jumpRate > noJumpRate;
         CountAppearance(spot);
-        // After a choice takes over, try the other one every fourth appearance.
         if (spot.Seen % 4 == 0)
         {
-            var other = !learned;
-            NoteChange(spot, learned ? "jump" : "nojump", other ? "jump" : "nojump", spot.JumpTries + spot.NoJumpTries);
-            return (other, other ? "jump" : "nojump");
+            NoteChange(spot, "nojump", "jump", spot.JumpTries + spot.NoJumpTries);
+            return (true, "jump");
         }
 
-        if (learned != fallback)
-        {
-            NoteChange(spot, fallback ? "jump" : "nojump", learned ? "jump" : "nojump", spot.JumpTries + spot.NoJumpTries);
-        }
-
-        return (learned, "learned");
+        NoteChange(spot, "jump", "nojump", spot.NoJumpTries);
+        return (false, "learned");
     }
 
     public static bool ShouldSkip(bool learning, uint territory, uint dataId, float x, float z)
@@ -536,27 +543,33 @@ internal static class ChocoboRaceCofferTrial
         return true;
     }
 
-    public static float CofferJumpGap(bool learning, uint territory, uint dataId, float x, float z, float speed, float fallback)
+    public static float CofferTakeoffSeconds(bool learning, uint territory, uint dataId, float x, float z)
     {
-        if (!learning || !TrySpot(territory, dataId, x, z, out var spot) || spot.JumpGapWeight < 2f)
+        if (!learning || !TrySpot(territory, dataId, x, z, out var spot))
         {
-            return fallback;
+            return TakeoffBuckets[DefaultTakeoffBucket];
         }
 
-        var learned = spot.JumpGapSum / spot.JumpGapWeight;
-        if (spot.JumpSecondsSum > 0f && speed > 1f)
+        EnsureBuckets(spot);
+        var bucket = ChooseTakeoffBucket(spot);
+        var seconds = TakeoffBuckets[bucket];
+        if (bucket != DefaultTakeoffBucket)
         {
-            learned = (learned + spot.JumpSecondsSum / spot.JumpGapWeight * speed) * 0.5f;
+            NoteChange(spot, TakeoffBuckets[DefaultTakeoffBucket].ToString("F2", CultureInfo.InvariantCulture), seconds.ToString("F2", CultureInfo.InvariantCulture), spot.TakeoffTries[bucket]);
         }
 
-        var blend = spot.JumpGapWeight / (spot.JumpGapWeight + BlendTries);
-        var value = Math.Clamp(fallback + (learned - fallback) * blend, fallback, fallback + 1f);
-        if (MathF.Abs(value - fallback) > 0.05f)
+        return seconds;
+    }
+
+    public static int CofferTakeoffBucket(bool learning, uint territory, uint dataId, float x, float z)
+    {
+        if (!learning || !TrySpot(territory, dataId, x, z, out var spot))
         {
-            NoteChange(spot, fallback.ToString("F2", CultureInfo.InvariantCulture), value.ToString("F2", CultureInfo.InvariantCulture), spot.JumpGapWeight);
+            return DefaultTakeoffBucket;
         }
 
-        return value;
+        EnsureBuckets(spot);
+        return ChooseTakeoffBucket(spot);
     }
 
     public static (float Clearance, float Radius) PanelLimits(bool learning, uint territory, uint dataId, float x, float z, float clearance, float radius)
@@ -629,10 +642,27 @@ internal static class ChocoboRaceCofferTrial
     public static bool ShouldSkipLive(bool learning, ulong oid) =>
         learning && LiveCoffers.TryGetValue(oid, out var live) && ShouldSkip(true, raceTerritory, live.DataId, live.X, live.Z);
 
-    public static float LiveCofferJumpGap(bool learning, ulong oid, float fallback) =>
-        LiveCoffers.TryGetValue(oid, out var live)
-            ? CofferJumpGap(learning, raceTerritory, live.DataId, live.X, live.Z, live.Speed, fallback)
-            : fallback;
+    public static float LiveCofferTakeoffSeconds(bool learning, ulong oid)
+    {
+        var bucket = LiveCofferTakeoffBucket(learning, oid);
+        return TakeoffBuckets[bucket];
+    }
+
+    public static int LiveCofferTakeoffBucket(bool learning, ulong oid)
+    {
+        if (!LiveCoffers.TryGetValue(oid, out var live))
+        {
+            return DefaultTakeoffBucket;
+        }
+
+        if (!live.TakeoffChosen)
+        {
+            live.TakeoffBucket = CofferTakeoffBucket(learning, raceTerritory, live.DataId, live.X, live.Z);
+            live.TakeoffChosen = true;
+        }
+
+        return Math.Clamp(live.TakeoffBucket, 0, 3);
+    }
 
     public static float LivePanelJumpLead(bool learning, ulong oid, float fallback) =>
         LivePanels.TryGetValue(oid, out var live)
@@ -805,8 +835,22 @@ internal static class ChocoboRaceCofferTrial
 
         live.FollowOpen = true;
         live.ResolvedAt = Environment.TickCount64;
+        if (live.JumpSuppressed && !live.Jumped)
+        {
+            return;
+        }
+
         var mode = live.Mode == "learned" ? (live.Jumped ? "jump" : "nojump") : live.Mode;
+        if (live.Mode == "jump" && !live.Jumped)
+        {
+            mode = "jump";
+        }
+
         RecordCoffer(territory, live.DataId, live.X, live.Z, mode, picked, MathF.Abs(ourLateral - live.Lateral), live.JumpGap, live.Speed);
+        if (live.Jumped)
+        {
+            RecordTakeoff(territory, live.DataId, live.X, live.Z, live.TakeoffBucket, picked);
+        }
     }
 
     private static void CloseFollow(uint territory, Live live, bool learning)
@@ -846,13 +890,16 @@ internal static class ChocoboRaceCofferTrial
             }
         }
 
-        var monster = Plausible(Monsters, ourLateral, 2.2f, 8f);
-        var racer = Plausible(Racers, ourLateral, 2.5f, 8f);
-        if (best == null || monster || racer)
+        var monsterScore = BestScore(Monsters, ourLateral, 2.2f, 8f);
+        var racerScore = BestScore(Racers, ourLateral, 2.5f, 8f);
+        // A monster or racer only takes the blame when it is closer than the panel. A red panel at gap 2.7
+        // with a 15 stamina drop is the panel, even if a monster is somewhere inside 8 yalms.
+        var rivalCloser = best != null && (monsterScore + 0.4f < bestScore || racerScore + 0.4f < bestScore);
+        if (best == null || rivalCloser)
         {
-            if (best != null && (monster || racer))
+            if (best != null && rivalCloser)
             {
-                Log("learn hit left unassigned, monster or another racer is also plausible");
+                Log("learn hit left unassigned, monster or another racer is closer than the panel");
             }
 
             MarkFollowBad(territory);
@@ -867,17 +914,89 @@ internal static class ChocoboRaceCofferTrial
         }
     }
 
-    private static bool Plausible(List<Nearby> items, float ourLateral, float lateralRange, float gapRange)
+    private static float BestScore(List<Nearby> items, float ourLateral, float lateralRange, float gapRange)
     {
+        var best = float.MaxValue;
         foreach (var item in items)
         {
-            if (MathF.Abs(item.Gap) <= gapRange && MathF.Abs(ourLateral - item.Lateral) <= lateralRange)
+            var lateral = MathF.Abs(ourLateral - item.Lateral);
+            var gap = MathF.Abs(item.Gap);
+            if (gap <= gapRange && lateral <= lateralRange)
             {
-                return true;
+                best = Math.Min(best, gap + lateral);
             }
         }
 
-        return false;
+        return best;
+    }
+
+    private static void EnsureBuckets(Spot spot)
+    {
+        if (spot.TakeoffTries is not { Length: 4 })
+        {
+            spot.TakeoffTries = [0f, 0f, 0f, 0f];
+        }
+
+        if (spot.TakeoffPicks is not { Length: 4 })
+        {
+            spot.TakeoffPicks = [0f, 0f, 0f, 0f];
+        }
+
+        if (spot.TakeoffBucket is < 0 or > 3)
+        {
+            spot.TakeoffBucket = DefaultTakeoffBucket;
+        }
+    }
+
+    private static int ChooseTakeoffBucket(Spot spot)
+    {
+        var best = DefaultTakeoffBucket;
+        var bestRate = -1f;
+        var bestTries = 0f;
+        for (var i = 0; i < 4; i++)
+        {
+            if (spot.TakeoffTries[i] < 0.5f)
+            {
+                continue;
+            }
+
+            var rate = Rate(spot.TakeoffPicks[i], spot.TakeoffTries[i]);
+            if (rate > bestRate + 0.05f || (MathF.Abs(rate - bestRate) <= 0.05f && spot.TakeoffTries[i] > bestTries))
+            {
+                best = i;
+                bestRate = rate;
+                bestTries = spot.TakeoffTries[i];
+            }
+        }
+
+        // After misses, or every fourth appearance, try a neighbour of the current best.
+        var current = spot.TakeoffBucket;
+        var missed = spot.TakeoffTries[current] >= 0.5f && spot.TakeoffPicks[current] + 0.05f < spot.TakeoffTries[current];
+        if (missed || (spot.Seen % 4 == 0 && bestRate >= 0f && bestRate < 0.85f))
+        {
+            var from = missed ? current : best;
+            var neighbour = from == 0 ? 1 : from == 3 ? 2 : (spot.TakeoffTries[from - 1] <= spot.TakeoffTries[from + 1] ? from - 1 : from + 1);
+            spot.TakeoffBucket = neighbour;
+            return neighbour;
+        }
+
+        spot.TakeoffBucket = bestRate < 0f ? DefaultTakeoffBucket : best;
+        return spot.TakeoffBucket;
+    }
+
+    private static void RecordTakeoff(uint territory, uint dataId, float x, float z, int bucket, bool picked)
+    {
+        var spot = Touch(territory, dataId, x, z, "coffer");
+        EnsureBuckets(spot);
+        bucket = Math.Clamp(bucket, 0, 3);
+        spot.TakeoffTries[bucket]++;
+        if (picked)
+        {
+            spot.TakeoffPicks[bucket]++;
+        }
+
+        spot.TakeoffBucket = bucket;
+        dirty = true;
     }
 
     private static void MarkFollowBad(uint territory)
@@ -1024,18 +1143,24 @@ internal static class ChocoboRaceCofferTrial
         spot.StepTries *= Decay;
         spot.StepHits *= Decay;
         spot.JumpLeadPasses *= Decay;
+        EnsureBuckets(spot);
+        for (var i = 0; i < 4; i++)
+        {
+            spot.TakeoffTries[i] *= Decay;
+            spot.TakeoffPicks[i] *= Decay;
+        }
     }
 
     private static void NoteChange(Spot spot, string fallback, string learned, float tries)
     {
         var line = string.Create(CultureInfo.InvariantCulture,
-            $"learn spot={spot.Territory}:{spot.DataId}:{spot.X:F1}:{spot.Z:F1} default={fallback} learned={learned} tries={tries:F1}");
-        if (Changes.Contains(line))
+            $"learn spot={spot.Territory}:{spot.DataId}:{spot.X:F0}:{spot.Z:F0} default={fallback} learned={learned} tries={tries:F0}");
+        var key = $"{spot.Territory}:{spot.DataId}:{spot.X:F0}:{spot.Z:F0}";
+        if (!Changes.Add(key))
         {
             return;
         }
 
-        Changes.Add(line);
         Log(line);
     }
 
@@ -1087,6 +1212,17 @@ internal static class ChocoboRaceCofferTrial
         {
             spot.LastDecayRace = 0;
             spot.LastSeenRace = 0;
+            EnsureBuckets(spot);
+            if (model.Version < 2)
+            {
+                // Version 1 jump tries used the late takeoff. Keep no-jump, panel, and boost evidence.
+                spot.JumpTries = 0f;
+                spot.JumpPicks = 0f;
+                spot.JumpGapSum = 0f;
+                spot.JumpGapWeight = 0f;
+                spot.JumpSecondsSum = 0f;
+                spot.TakeoffBucket = DefaultTakeoffBucket;
+            }
         }
 
         Spots.AddRange(model.Spots);
