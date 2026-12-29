@@ -4,7 +4,7 @@
     "Name": "Saucy",
     "Punchline": "When working for MGP is too much effort.",
     "Description": "Automates Gold Saucer games: Triple Triad, GATEs, the arcade machines, Chocobo Racing and Breeding, Doman Mahjong, Keybound Brawler, and Mini and Jumbo Cactpot. Tracks your MGP and stats. Personal build with Chocobo Racing item and ability use.",
-    "Changelog": "Chocobo Racing jumps a coffer only when it is above the track under it, and logs that height.",
+    "Changelog": "Chocobo Racing compares jumping and not jumping for coffers above the track, and keeps the better choice for that spot.",
     "InternalName": "Saucy",
     "AssemblyVersion": "2.3.0.11",
     "RepoUrl": "https://github.com/Aldia098/Saucy",

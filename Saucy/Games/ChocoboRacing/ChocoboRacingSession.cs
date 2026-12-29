@@ -221,6 +221,7 @@ internal static unsafe class ChocoboRacingSession
             lastMgp = ChocoboRaceReader.GetMgp();
             progressBeforeRace = RaceChocobo.Progress;
             ChocoboRaceCourse.Reset();
+            ChocoboRaceCofferTrial.BeginRace();
             ChocoboRaceDiag.Begin();
         }
 
