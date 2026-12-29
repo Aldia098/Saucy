@@ -56,6 +56,7 @@ internal static unsafe class ChocoboRaceDriver
     private const float TurnAcceleration = 3.4f; // yalms/s², fitted from race logs (2.6 lanes/s² at the median 1.3 yalm lane)
     private const float MinLaneWidth = 0.5f; // yalms; where the outer lanes meet, the spacing says nothing about the turn
     private const float MaxLaneWidth = 2.5f;
+    private const float ClearanceLaneWidth = 1.8f; // a collapsed lane reading must not stretch a monster across the track
     private const float DefaultCoastSeconds = 0.8f;
     private const float DefaultReleaseDelay = 0.26f;
     private const float DefaultShortestTurn = 0.45f;
@@ -71,6 +72,7 @@ internal static unsafe class ChocoboRaceDriver
     private const long InsideLaneCheckMs = 250;
     private const float TargetRange = 60f; // yalms ahead to go for a panel or box
     private const float HazardRange = 120f; // higher-class chocobos are faster, so traps and hazards are seen earlier
+    private const float CloseHazardGap = 42f; // inside this, an overlapping hazard is handled before a coffer
     private const float HazardClusterGap = 14f; // panels or hazards this close along the track are one wall or pack
     private const float ChestItemRange = 25f;
     private const float TapDistance = 0.5f; // yalms the shortest turn moves the chocobo sideways, median from race logs
@@ -902,24 +904,33 @@ internal static unsafe class ChocoboRaceDriver
                 var keptTarget = ahead[index];
                 if (kept.Bad)
                 {
-                    committed = true;
-                    if (ShouldHoldJumpLane(ahead, keptTarget, lateral, last))
+                    // A far dodge used to stick until the hazard was passed, so a coffer that appeared later was never chosen.
+                    if (keptTarget.Gap > CloseHazardGap && TryChoosePickup(ahead, lateral, out var pickupLane))
                     {
-                        holdingJumpLane = true;
+                        committed = true;
+                        return pickupLane;
+                    }
+                    else
+                    {
+                        committed = true;
+                        if (ShouldHoldJumpLane(ahead, keptTarget, lateral, last))
+                        {
+                            holdingJumpLane = true;
+                            JumpOverThreat(ahead, lateral, last);
+                            return lateral;
+                        }
+
+                        var dodge = kept.DodgeLane;
+                        // A moving hazard, or another panel in the same wall, can occupy the lane picked to dodge.
+                        if (LaneBlocked(ahead, dodge, keptTarget.Gap))
+                        {
+                            dodge = DodgeLane(ahead, keptTarget, lateral, last);
+                            commitment = kept with { DodgeLane = dodge };
+                        }
+
                         JumpOverThreat(ahead, lateral, last);
-                        return lateral;
+                        return ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
                     }
-
-                    var dodge = kept.DodgeLane;
-                    // A moving hazard, or another panel in the same wall, can occupy the lane picked to dodge.
-                    if (LaneBlocked(ahead, dodge, keptTarget.Gap))
-                    {
-                        dodge = DodgeLane(ahead, keptTarget, lateral, last);
-                        commitment = kept with { DodgeLane = dodge };
-                    }
-
-                    JumpOverThreat(ahead, lateral, last);
-                    return ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
                 }
 
                 // Keep a coffer until the chocobo is past it. A trap on the way, including one already
@@ -941,42 +952,24 @@ internal static unsafe class ChocoboRaceDriver
             commitment = null;
         }
 
-        foreach (var threat in ahead)
+        // A hazard inside the close window still wins. A farther hazard waits until a reachable coffer is taken,
+        // unless that hazard sits on the way to the coffer.
+        if (TryDodgeHazard(ahead, lateral, last, lanes, closeOnly: true, out var closeDodge))
         {
-            if (!threat.Bad || !OverlapsPath(threat, lateral))
-            {
-                continue;
-            }
-
-            var dodge = DodgeLane(ahead, threat, lateral, last);
-            commitment = (threat.Id, true, dodge);
             committed = true;
-            if (ShouldHoldJumpLane(ahead, threat, lateral, last))
-            {
-                holdingJumpLane = true;
-                JumpOverThreat(ahead, lateral, last);
-                ChocoboRaceDiag.Act("hold", threat.Id, threat.Gap, threat.Lateral, dodge, "jump-lane");
-                return lateral;
-            }
-
-            JumpOverThreat(ahead, lateral, last);
-            ChocoboRaceDiag.Act("dodge", threat.Id, threat.Gap, threat.Lateral, dodge, "overlap");
-            return ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
+            return closeDodge;
         }
 
-        foreach (var pickup in ahead)
+        if (TryChoosePickup(ahead, lateral, out var chosen))
         {
-            if (pickup.Bad || pickup.Gap > TargetRange || !CanReachPickup(pickup, lateral) ||
-                PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral))
-            {
-                continue;
-            }
-
-            commitment = (pickup.Id, false, -1);
             committed = true;
-            Jump(pickup.InAir, pickup.Gap - pickup.Radius);
-            ChocoboRaceDiag.Act("coffer", pickup.Id, pickup.Gap, pickup.Lateral, -1, "chosen");
-            return pickup.Lateral;
+            return chosen;
+        }
+
+        if (TryDodgeHazard(ahead, lateral, last, lanes, closeOnly: false, out var farDodge))
+        {
+            committed = true;
+            return farDodge;
         }
 
         var min = Math.Clamp(Cfg.PreferredLaneMin - 1, 0, last);
@@ -1062,7 +1055,7 @@ internal static unsafe class ChocoboRaceDriver
 
     private static void AddHazards(List<List<Vector3>> lanes, int last, List<RaceTarget> ahead)
     {
-        var laneWidth = Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), MinLaneWidth, MaxLaneWidth);
+        var laneWidth = ClearanceWidth(lanes);
         foreach (var obj in Svc.Objects)
         {
             // Red and purple panels are the only bad magicked panels. A failed lateral read used to drop the panel.
@@ -1378,6 +1371,60 @@ internal static unsafe class ChocoboRaceDriver
         var delta = position - Player.Position;
         delta.Y = 0f;
         return Vector3.Dot(delta, forward) > -1.5f;
+    }
+
+    private static float ClearanceWidth(List<List<Vector3>> lanes) =>
+        Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), ClearanceLaneWidth, MaxLaneWidth);
+
+    private static bool TryDodgeHazard(List<RaceTarget> ahead, float lateral, int last, List<List<Vector3>> lanes, bool closeOnly, out float dodgeLateral)
+    {
+        dodgeLateral = lateral;
+        foreach (var threat in ahead)
+        {
+            if (!threat.Bad || !OverlapsPath(threat, lateral) || (closeOnly && threat.Gap > CloseHazardGap))
+            {
+                continue;
+            }
+
+            var dodge = DodgeLane(ahead, threat, lateral, last);
+            commitment = (threat.Id, true, dodge);
+            if (ShouldHoldJumpLane(ahead, threat, lateral, last))
+            {
+                holdingJumpLane = true;
+                JumpOverThreat(ahead, lateral, last);
+                ChocoboRaceDiag.Act("hold", threat.Id, threat.Gap, threat.Lateral, dodge, "jump-lane", threat.Clearance);
+                dodgeLateral = lateral;
+                return true;
+            }
+
+            JumpOverThreat(ahead, lateral, last);
+            ChocoboRaceDiag.Act("dodge", threat.Id, threat.Gap, threat.Lateral, dodge, "overlap", threat.Clearance);
+            dodgeLateral = ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryChoosePickup(List<RaceTarget> ahead, float lateral, out float pickupLateral)
+    {
+        pickupLateral = lateral;
+        foreach (var pickup in ahead)
+        {
+            if (pickup.Bad || pickup.Gap > TargetRange || !CanReachPickup(pickup, lateral) ||
+                PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral))
+            {
+                continue;
+            }
+
+            commitment = (pickup.Id, false, -1);
+            Jump(pickup.InAir, pickup.Gap - pickup.Radius);
+            ChocoboRaceDiag.Act("coffer", pickup.Id, pickup.Gap, pickup.Lateral, -1, "chosen");
+            pickupLateral = pickup.Lateral;
+            return true;
+        }
+
+        return false;
     }
 
     private static bool OverlapsPath(RaceTarget threat, float lateral) =>

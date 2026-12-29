@@ -13,9 +13,11 @@ internal static unsafe class ChocoboRaceDiag
 {
     private const int MaxLines = 400;
     private const int FlushEvery = 25;
-    // StatusFlags bit N is ChocoboRaceStatus row N. These bits are the trap and monster hits.
+    // StatusFlags bit N is ChocoboRaceStatus row N. Rows 6-10 are the trap and monster hits.
+    // Row 2 is the sprint the driver already reads. Rows 1, 11 and 12 have no Status sheet link; they showed up
+    // with sprint, item use, and panel pickups, and they are not trap hits.
     private const uint HarmfulFlags = (1u << 6) | (1u << 7) | (1u << 8) | (1u << 9) | (1u << 10);
-    private const uint BeneficialFlags = (1u << 3) | (1u << 5) | (1u << 21) | (1u << 22) | (1u << 23);
+    private const uint BeneficialFlags = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 11) | (1u << 12) | (1u << 21) | (1u << 22) | (1u << 23);
 
     private static readonly HashSet<ulong> Seen = [];
     private static readonly Dictionary<ulong, TrackedPickup> Pickups = [];
@@ -27,6 +29,7 @@ internal static unsafe class ChocoboRaceDiag
     private static bool truncated;
     private static string lastAct = "";
     private static string lastJump = "";
+    private static readonly HashSet<ulong> FiredJumps = [];
     private static uint lastFlags;
     private static float lastStamina;
     private static byte lastHeld;
@@ -53,6 +56,7 @@ internal static unsafe class ChocoboRaceDiag
         truncated = false;
         lastAct = "";
         lastJump = "";
+        FiredJumps.Clear();
         lastNear = "none";
         haveSample = false;
         Seen.Clear();
@@ -79,7 +83,7 @@ internal static unsafe class ChocoboRaceDiag
             return;
         }
 
-        Write($"end lines={lines} coffers={Pickups.Count}");
+        Write($"end lines={lines} pickups={Pickups.Count}");
         Flush();
         open = false;
         path = null;
@@ -105,6 +109,13 @@ internal static unsafe class ChocoboRaceDiag
         if (kind is "coffer" or "panel")
         {
             var done = Pickups.TryGetValue(obj.GameObjectId, out var previous) && previous.Done;
+            // Good panels stay visible after they are stepped on. A pass on that lane is the pickup.
+            if (!done && kind == "panel" && gap <= 0.6f && MathF.Abs(lateral - lastLateral) <= 1.5f)
+            {
+                done = true;
+                Write($"pick kind=panel id={obj.BaseId} oid={obj.GameObjectId:X} gap={gap:F2} held=0 lane={lastLane} our={lastLateral:F2}");
+            }
+
             Pickups[obj.GameObjectId] = new TrackedPickup(kind, obj.BaseId, gap, lateral, done, stamp);
         }
         else
@@ -121,7 +132,7 @@ internal static unsafe class ChocoboRaceDiag
         Write($"see kind={kind} id={obj.BaseId} name={nameId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} clear={clearance:F2} jump={(jumpable ? 1 : 0)} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
     }
 
-    public static void Act(string kind, ulong oid, float gap, float lateral, int lane, string why)
+    public static void Act(string kind, ulong oid, float gap, float lateral, int lane, string why, float clear = 0f)
     {
         if (!open)
         {
@@ -140,12 +151,19 @@ internal static unsafe class ChocoboRaceDiag
             lastNear = $"{kind}:{oid:X}";
         }
 
-        Write($"act kind={kind} oid={oid:X} gap={gap:F2} lat={lateral:F2} lane={lane} our={lastLateral:F2} spd={lastSpeed:F1} why={why}");
+        var clearText = kind is "dodge" or "hold" ? $" clear={clear:F2}" : "";
+        Write($"act kind={kind} oid={oid:X} gap={gap:F2} lat={lateral:F2}{clearText} lane={lane} our={lastLateral:F2} spd={lastSpeed:F1} why={why}");
     }
 
     public static void Jump(ulong oid, float gap, float impact, float lead, bool fired, string why)
     {
         if (!open)
+        {
+            return;
+        }
+
+        // After a jump has fired, the throttle and late lines for that same object are noise.
+        if (!fired && FiredJumps.Contains(oid) && why is "throttle" or "late")
         {
             return;
         }
@@ -158,6 +176,11 @@ internal static unsafe class ChocoboRaceDiag
         }
 
         lastJump = key;
+        if (fired)
+        {
+            FiredJumps.Add(oid);
+        }
+
         Write($"jump oid={oid:X} gap={gap:F2} impact={impact:F2} lead={lead:F2} fired={(fired ? 1 : 0)} why={why} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
     }
 
@@ -174,12 +197,17 @@ internal static unsafe class ChocoboRaceDiag
         if (haveSample)
         {
             var added = flags & ~lastFlags;
-            var harmful = added & ~BeneficialFlags;
+            var harmful = added & HarmfulFlags;
+            var buffs = added & BeneficialFlags;
             var staminaDrop = lastStamina - stamina;
             if (harmful != 0 || staminaDrop >= 8f)
             {
                 Write($"hit add={added:X} flags={flags:X} names={StatusNames(added, staminaDrop)} stamina={stamina:F1} drop={staminaDrop:F1} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} near={lastNear} why={lastReason}");
                 Flush();
+            }
+            else if (buffs != 0)
+            {
+                Write($"buff add={added:X} flags={flags:X} names={StatusNames(added, 0f)} stamina={stamina:F1} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
             }
 
             if (held != 0 && lastHeld == 0)
@@ -193,6 +221,14 @@ internal static unsafe class ChocoboRaceDiag
             var pickup = Pickups[oid];
             if (pickup.Done || pickup.Stamp == stamp)
             {
+                continue;
+            }
+
+            // Good panels stay in the object table after they are stepped on, so a pass on the panel's lane is a pickup.
+            if (pickup.Kind == "panel" && pickup.Gap <= 0.6f && MathF.Abs(pickup.Lateral - lastLateral) <= 1.5f)
+            {
+                Pickups[oid] = pickup with { Done = true };
+                Write($"pick kind=panel id={pickup.DataId} oid={oid:X} gap={pickup.Gap:F2} held={held} lane={lastLane} our={lastLateral:F2}");
                 continue;
             }
 
@@ -273,11 +309,15 @@ internal static unsafe class ChocoboRaceDiag
     private static string StatusNames(uint added, float staminaDrop)
     {
         var names = new List<string>();
+        if ((added & (1u << 1)) != 0) names.Add("state1");
+        if ((added & (1u << 2)) != 0) names.Add("sprint");
         if ((added & (1u << 6)) != 0) names.Add("heavy");
         if ((added & (1u << 7)) != 0) names.Add("frenzied");
         if ((added & (1u << 8)) != 0) names.Add("lamed");
         if ((added & (1u << 9)) != 0) names.Add("silenced");
         if ((added & (1u << 10)) != 0) names.Add("distracted");
+        if ((added & (1u << 11)) != 0) names.Add("state11");
+        if ((added & (1u << 12)) != 0) names.Add("state12");
         if ((added & (1u << 3)) != 0) names.Add("tireless");
         if ((added & (1u << 5)) != 0) names.Add("reflect");
         if ((added & (1u << 21)) != 0) names.Add("mimic");
