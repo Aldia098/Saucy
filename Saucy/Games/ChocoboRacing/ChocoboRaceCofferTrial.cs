@@ -65,6 +65,7 @@ internal static class ChocoboRaceCofferTrial
         public float[] TakeoffTries { get; set; } = [0f, 0f, 0f, 0f];
         public float[] TakeoffPicks { get; set; } = [0f, 0f, 0f, 0f];
         public int TakeoffBucket { get; set; } = DefaultTakeoffBucket;
+        public int[] TakeoffCount { get; set; } = [0, 0, 0, 0];
         [JsonIgnore]
         public int LastDecayRace { get; set; }
         [JsonIgnore]
@@ -551,6 +552,7 @@ internal static class ChocoboRaceCofferTrial
         }
 
         EnsureBuckets(spot);
+        CountAppearance(spot);
         var bucket = ChooseTakeoffBucket(spot);
         var seconds = TakeoffBuckets[bucket];
         if (bucket != DefaultTakeoffBucket)
@@ -569,6 +571,7 @@ internal static class ChocoboRaceCofferTrial
         }
 
         EnsureBuckets(spot);
+        CountAppearance(spot);
         return ChooseTakeoffBucket(spot);
     }
 
@@ -676,8 +679,9 @@ internal static class ChocoboRaceCofferTrial
             return "none";
         }
 
+        EnsureBuckets(spot);
         return string.Create(CultureInfo.InvariantCulture,
-            $"kind={spot.Kind} tries={spot.Tries} jump={spot.JumpPicks:F1}/{spot.JumpTries:F1} nojump={spot.NoJumpPicks:F1}/{spot.NoJumpTries:F1} hitWidth={spot.HitWidth:F2} hitGap={spot.HitGap:F2} hits={spot.HitCount:F1} leadAdd={spot.JumpLeadAdd:F2} step={spot.StepHits:F1}/{spot.StepTries:F1} hitOff={spot.StepHitOffset:F2} missOff={spot.StepMissOffset:F2}");
+            $"kind={spot.Kind} tries={spot.Tries} jump={spot.JumpPicks:F1}/{spot.JumpTries:F1} nojump={spot.NoJumpPicks:F1}/{spot.NoJumpTries:F1} hitWidth={spot.HitWidth:F2} hitGap={spot.HitGap:F2} hits={spot.HitCount:F1} leadAdd={spot.JumpLeadAdd:F2} step={spot.StepHits:F1}/{spot.StepTries:F1} hitOff={spot.StepHitOffset:F2} missOff={spot.StepMissOffset:F2} takeoff={spot.TakeoffPicks[0]:F1}/{spot.TakeoffTries[0]:F1},{spot.TakeoffPicks[1]:F1}/{spot.TakeoffTries[1]:F1},{spot.TakeoffPicks[2]:F1}/{spot.TakeoffTries[2]:F1},{spot.TakeoffPicks[3]:F1}/{spot.TakeoffTries[3]:F1}");
     }
 
     public static float LearnedWidth(uint territory, uint dataId, float x, float z, float fallback)
@@ -846,8 +850,10 @@ internal static class ChocoboRaceCofferTrial
             mode = "jump";
         }
 
-        RecordCoffer(territory, live.DataId, live.X, live.Z, mode, picked, MathF.Abs(ourLateral - live.Lateral), live.JumpGap, live.Speed);
-        if (live.Jumped)
+        var offset = MathF.Abs(ourLateral - live.Lateral);
+        RecordCoffer(territory, live.DataId, live.X, live.Z, mode, picked, offset, live.JumpGap, live.Speed);
+        // A miss from bad alignment is not evidence about the takeoff timing.
+        if (live.Jumped && offset <= 1f)
         {
             RecordTakeoff(territory, live.DataId, live.X, live.Z, live.TakeoffBucket, picked);
         }
@@ -946,42 +952,124 @@ internal static class ChocoboRaceCofferTrial
         {
             spot.TakeoffBucket = DefaultTakeoffBucket;
         }
+
+        if (spot.TakeoffCount is not { Length: 4 })
+        {
+            spot.TakeoffCount = [0, 0, 0, 0];
+        }
     }
 
     private static int ChooseTakeoffBucket(Spot spot)
     {
-        var best = DefaultTakeoffBucket;
-        var bestRate = -1f;
-        var bestTries = 0f;
+        var any = false;
+        var sampled = false;
         for (var i = 0; i < 4; i++)
         {
-            if (spot.TakeoffTries[i] < 0.5f)
+            if (spot.TakeoffCount[i] >= 2)
+            {
+                sampled = true;
+            }
+        }
+
+        var best = DefaultTakeoffBucket;
+        var bestRate = -1f;
+        var bestCount = 0;
+        for (var i = 0; i < 4; i++)
+        {
+            if (spot.TakeoffCount[i] <= 0 || spot.TakeoffTries[i] <= 0f)
             {
                 continue;
             }
 
+            // One lucky try must not outrank a bucket that already has two results.
+            if (sampled && spot.TakeoffCount[i] < 2)
+            {
+                continue;
+            }
+
+            any = true;
             var rate = Rate(spot.TakeoffPicks[i], spot.TakeoffTries[i]);
-            if (rate > bestRate + 0.05f || (MathF.Abs(rate - bestRate) <= 0.05f && spot.TakeoffTries[i] > bestTries))
+            if (rate > bestRate + 0.05f || (MathF.Abs(rate - bestRate) <= 0.05f && spot.TakeoffCount[i] > bestCount))
             {
                 best = i;
                 bestRate = rate;
-                bestTries = spot.TakeoffTries[i];
+                bestCount = spot.TakeoffCount[i];
             }
         }
 
-        // After misses, or every fourth appearance, try a neighbour of the current best.
-        var current = spot.TakeoffBucket;
-        var missed = spot.TakeoffTries[current] >= 0.5f && spot.TakeoffPicks[current] + 0.05f < spot.TakeoffTries[current];
-        if (missed || (spot.Seen % 4 == 0 && bestRate >= 0f && bestRate < 0.85f))
+        if (!any)
         {
-            var from = missed ? current : best;
-            var neighbour = from == 0 ? 1 : from == 3 ? 2 : (spot.TakeoffTries[from - 1] <= spot.TakeoffTries[from + 1] ? from - 1 : from + 1);
-            spot.TakeoffBucket = neighbour;
+            spot.TakeoffBucket = DefaultTakeoffBucket;
+            return DefaultTakeoffBucket;
+        }
+
+        // Raw counts decide when evidence is thin. Decayed tries fall back under 2 after a few other races.
+        var current = spot.TakeoffBucket;
+        if (current is >= 0 and <= 3 && spot.TakeoffCount[current] >= 3 && spot.TakeoffTries[current] > 0f)
+        {
+            var currentRate = Rate(spot.TakeoffPicks[current], spot.TakeoffTries[current]);
+            // One miss after several picks leaves a good bucket in place.
+            if (currentRate >= 0.7f && !(currentRate < 0.85f && spot.Seen % 5 == 0) && !(currentRate >= 0.85f && spot.TakeoffCount[current] < 4 && spot.Seen % 5 == 0))
+            {
+                return current;
+            }
+        }
+
+        var thin = bestCount < 2;
+        var poor = bestCount >= 2 && bestRate < 0.5f;
+        if (thin || poor)
+        {
+            spot.TakeoffBucket = ExploreBucket(spot, best);
+            return spot.TakeoffBucket;
+        }
+
+        // A clearly good bucket stays put. A single miss after several picks does not move it.
+        // Below about 0.85, try another bucket only on every fifth appearance.
+        var settled = bestRate >= 0.85f && bestCount >= 4;
+        if (!settled && spot.Seen % 5 == 0)
+        {
+            spot.TakeoffBucket = ExploreBucket(spot, best);
+            return spot.TakeoffBucket;
+        }
+
+        spot.TakeoffBucket = best;
+        return best;
+    }
+
+    private static int ExploreBucket(Spot spot, int best)
+    {
+        var left = best > 0 ? best - 1 : -1;
+        var right = best < 3 ? best + 1 : -1;
+        var neighbour = -1;
+        if (left >= 0 && right >= 0)
+        {
+            neighbour = spot.TakeoffCount[left] <= spot.TakeoffCount[right] ? left : right;
+        }
+        else
+        {
+            neighbour = left >= 0 ? left : right;
+        }
+
+        if (neighbour >= 0 && spot.TakeoffCount[neighbour] < 2)
+        {
             return neighbour;
         }
 
-        spot.TakeoffBucket = bestRate < 0f ? DefaultTakeoffBucket : best;
-        return spot.TakeoffBucket;
+        var least = neighbour >= 0 ? neighbour : best;
+        for (var i = 0; i < 4; i++)
+        {
+            if (i == best)
+            {
+                continue;
+            }
+
+            if (spot.TakeoffCount[i] < spot.TakeoffCount[least])
+            {
+                least = i;
+            }
+        }
+
+        return least;
     }
 
     private static void RecordTakeoff(uint territory, uint dataId, float x, float z, int bucket, bool picked)
@@ -990,6 +1078,7 @@ internal static class ChocoboRaceCofferTrial
         EnsureBuckets(spot);
         bucket = Math.Clamp(bucket, 0, 3);
         spot.TakeoffTries[bucket]++;
+        spot.TakeoffCount[bucket]++;
         if (picked)
         {
             spot.TakeoffPicks[bucket]++;
