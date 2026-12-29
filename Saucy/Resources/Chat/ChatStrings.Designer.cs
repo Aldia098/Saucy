@@ -141,6 +141,12 @@ namespace Saucy.Resources.Chat {
             }
         }
 
+        internal static string ChocoboRacingStoppedAtRank40 {
+            get {
+                return ResourceManager.GetString("ChocoboRacingStoppedAtRank40", resourceCulture);
+            }
+        }
+
         internal static string ChocoboRacingNowRunsRacesWithRewards {
             get {
                 return ResourceManager.GetString("ChocoboRacingNowRunsRacesWithRewards", resourceCulture);

@@ -321,6 +321,18 @@ namespace Saucy.Resources.Games {
             }
         }
 
+        internal static string StopAtRank40 {
+            get {
+                return ResourceManager.GetString("StopAtRank40", resourceCulture);
+            }
+        }
+
+        internal static string StopAtRank40Help {
+            get {
+                return ResourceManager.GetString("StopAtRank40Help", resourceCulture);
+            }
+        }
+
         internal static string CoveringPermissionsToCompare {
             get {
                 return ResourceManager.GetString("CoveringPermissionsToCompare", resourceCulture);
@@ -528,6 +540,24 @@ namespace Saucy.Resources.Games {
         internal static string FinalSprintFromHelp {
             get {
                 return ResourceManager.GetString("FinalSprintFromHelp", resourceCulture);
+            }
+        }
+
+        internal static string DynamicStaminaManagement {
+            get {
+                return ResourceManager.GetString("DynamicStaminaManagement", resourceCulture);
+            }
+        }
+
+        internal static string DynamicStaminaManagementHelp {
+            get {
+                return ResourceManager.GetString("DynamicStaminaManagementHelp", resourceCulture);
+            }
+        }
+
+        internal static string FinalSprintFromUnusedWhileDynamicStamina {
+            get {
+                return ResourceManager.GetString("FinalSprintFromUnusedWhileDynamicStamina", resourceCulture);
             }
         }
 

@@ -92,6 +92,12 @@
   <data name="CountWinsOnly" xml:space="preserve">
     <value>Count wins only</value>
   </data>
+  <data name="StopAtRank40" xml:space="preserve">
+    <value>Stop at Rank 40</value>
+  </data>
+  <data name="StopAtRank40Help" xml:space="preserve">
+    <value>Turns Chocobo Racing off once the racing chocobo reaches rank 40, including when it is already rank 40 before the next race. Auto-breed to Pedigree 9 still races to the rank that run needs.</value>
+  </data>
   <data name="CyclesThroughEnabledGATEsAirForceOneSliceIsRightAndAnyWayThe" xml:space="preserve">
     <value>Cycles through enabled GATEs: Air Force One, Slice is Right, and Any Way the Wind Blows. Requires MappingTheRealm. Slice also needs Boss Mod and automatic movement. Wind needs automatic movement.</value>
   </data>
@@ -451,6 +457,15 @@
   </data>
   <data name="FinalSprintFromHelp" xml:space="preserve">
     <value>Saucy spends stamina so it lasts the whole race, then sprints flat out once the race is this far along.</value>
+  </data>
+  <data name="DynamicStaminaManagement" xml:space="preserve">
+    <value>Dynamic Stamina Management</value>
+  </data>
+  <data name="DynamicStaminaManagementHelp" xml:space="preserve">
+    <value>Paces acceleration from the race still left and the stamina left, so the chocobo finishes near empty instead of running dry early or keeping unused stamina. It coasts, and brakes while lathered, unless Super Sprint, Tireless, or the final stretch is active. While stamina is not being consumed it keeps accelerating. Final sprint from is unused while this is on.</value>
+  </data>
+  <data name="FinalSprintFromUnusedWhileDynamicStamina" xml:space="preserve">
+    <value>Unused while Dynamic Stamina Management is on.</value>
   </data>
   <data name="Abilities" xml:space="preserve">
     <value>Abilities</value>

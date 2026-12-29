@@ -22,6 +22,7 @@ public class ChocoboRacingSettings
     public int RaceCount { get; set; } = 1;
     public bool WinsOnly { get; set; }
     public int RankGoal { get; set; }
+    public bool StopAtRank40 { get; set; }
     public bool RetireAutomatically { get; set; }
 
     public int PermissionsPerPedigree { get; set; } = 10;
@@ -40,6 +41,7 @@ public class ChocoboRacingSettings
     public int PreferredLaneMin { get; set; } = 3;
     public int PreferredLaneMax { get; set; } = 4;
     public int FinalSprintPercent { get; set; } = 47;
+    public bool DynamicStaminaManagement { get; set; }
     public List<uint> ExcludedItems { get; set; } = [];
     public bool UseAbilities { get; set; } = true;
     public List<uint> ExcludedAbilities { get; set; } = [];
