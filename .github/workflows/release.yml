@@ -1,0 +1,132 @@
+name: Release custom plugin repository
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'Aldia098/Saucy'
+    runs-on: ubuntu-latest
+    env:
+      DALAMUD_HOME: ${{ github.workspace }}/dalamud
+      DOTNET_NOLOGO: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Skip pluginmaster-only updates
+        id: skip
+        run: |
+          if git log -1 --pretty=%s | grep -q '^Update pluginmaster.json'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup .NET
+        if: steps.skip.outputs.skip != 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Download Dalamud
+        if: steps.skip.outputs.skip != 'true'
+        run: |
+          wget -q https://goatcorp.github.io/dalamud-distrib/latest.zip -O dalamud.zip
+          mkdir -p "$DALAMUD_HOME"
+          unzip -q dalamud.zip -d "$DALAMUD_HOME"
+
+      - name: Read plugin version
+        if: steps.skip.outputs.skip != 'true'
+        id: version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Saucy/Saucy.csproj | head -n1)
+          if [ -z "$version" ]; then
+            echo "Could not read Version from Saucy/Saucy.csproj" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore
+        if: steps.skip.outputs.skip != 'true'
+        run: dotnet restore Saucy.slnx -p:EnableWindowsTargeting=true
+
+      - name: Build
+        if: steps.skip.outputs.skip != 'true'
+        run: dotnet build Saucy.slnx -c Release --no-restore -p:EnableWindowsTargeting=true
+
+      - name: Stage latest.zip
+        if: steps.skip.outputs.skip != 'true'
+        run: |
+          zip=$(find Saucy/bin -name latest.zip | head -n1)
+          if [ -z "$zip" ]; then
+            echo "DalamudPackager did not produce latest.zip" >&2
+            exit 1
+          fi
+          cp "$zip" latest.zip
+
+      - name: Create GitHub Release
+        if: steps.skip.outputs.skip != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Saucy ${{ steps.version.outputs.version }}
+          files: latest.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+      - name: Update pluginmaster.json
+        if: steps.skip.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time
+          version = os.environ["VERSION"]
+          tag = os.environ["TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          link = f"https://github.com/{repo}/releases/download/{tag}/latest.zip"
+          with open("pluginmaster.json", encoding="utf-8") as f:
+              data = json.load(f)
+          entry = data[0]
+          changed = (
+              entry.get("AssemblyVersion") != version
+              or entry.get("DownloadLinkInstall") != link
+              or entry.get("DownloadLinkUpdate") != link
+          )
+          entry["AssemblyVersion"] = version
+          entry["DownloadLinkInstall"] = link
+          entry["DownloadLinkUpdate"] = link
+          entry["DownloadLinkTesting"] = link
+          entry["DalamudApiLevel"] = 15
+          entry["RepoUrl"] = f"https://github.com/{repo}"
+          if changed:
+              entry["LastUpdate"] = int(time.time())
+          with open("pluginmaster.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Commit pluginmaster.json
+        if: steps.skip.outputs.skip != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pluginmaster.json
+          if git diff --cached --quiet; then
+            echo "pluginmaster.json already current"
+            exit 0
+          fi
+          git commit -m "Update pluginmaster.json for ${{ steps.version.outputs.tag }}"
+          git push

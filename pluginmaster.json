@@ -1,0 +1,28 @@
+[
+  {
+    "Author": "Taurenkey, Kagekazu, Knightmore, kawaii, wah",
+    "Name": "Saucy",
+    "Punchline": "When working for MGP is too much effort.",
+    "Description": "Automates Gold Saucer games: Triple Triad, GATEs, the arcade machines, Chocobo Racing and Breeding, Doman Mahjong, Keybound Brawler, and Mini and Jumbo Cactpot. Tracks your MGP and stats. Personal build with Chocobo Racing item and ability use.",
+    "Changelog": "Chocobo Racing now uses held race items and chocobo abilities through the race director, including Super Sprint and hereditary/learned abilities, while still honouring the existing item and ability toggles.",
+    "InternalName": "Saucy",
+    "AssemblyVersion": "2.3.0.2",
+    "RepoUrl": "https://github.com/Aldia098/Saucy",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "IconUrl": "https://raw.githubusercontent.com/Aldia098/Saucy/master/Saucy/Icon.png",
+    "Tags": [
+      "gold saucer",
+      "mgp",
+      "triple triad",
+      "automation",
+      "chocobo racing"
+    ],
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.2/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.2/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.2/latest.zip",
+    "LastUpdate": 1798507200
+  }
+]

@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - master
+      - "cursor/**"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      DALAMUD_HOME: ${{ github.workspace }}/dalamud
+      DOTNET_NOLOGO: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Download Dalamud
+        run: |
+          wget -q https://goatcorp.github.io/dalamud-distrib/latest.zip -O dalamud.zip
+          mkdir -p "$DALAMUD_HOME"
+          unzip -q dalamud.zip -d "$DALAMUD_HOME"
+
+      - name: Restore
+        run: dotnet restore Saucy.slnx -p:EnableWindowsTargeting=true
+
+      - name: Build
+        run: dotnet build Saucy.slnx -c Release --no-restore -p:EnableWindowsTargeting=true
+
+      - name: Upload plugin zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: Saucy
+          path: Saucy/bin/x64/Release/Saucy/latest.zip
+          if-no-files-found: error

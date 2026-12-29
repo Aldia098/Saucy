@@ -13,9 +13,13 @@ Automates Gold Saucer mini-games and tracks your stats.
 
 ## Install
 
+Personal Dalamud API 15 build for this fork (`Aldia098/Saucy`):
+
 1. Dalamud → **Settings** → **Experimental**
-2. Add this repo: `https://love.puni.sh/ment.json`
+2. Add this repo: `https://raw.githubusercontent.com/Aldia098/Saucy/master/pluginmaster.json`
 3. Install **Saucy** from the plugin installer
+
+Official upstream builds remain at `https://love.puni.sh/ment.json`.
 
 ## Games
 
