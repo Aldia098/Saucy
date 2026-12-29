@@ -154,6 +154,9 @@ internal static unsafe class ChocoboRaceDriver
 
     internal static float CurrentSpeed => raceSpeed;
 
+    // Jump hold is the same window the driver already uses. Diagnostics read it; driving does not.
+    internal static bool JumpInAir => JumpHeld();
+
     private static ChocoboRacingSettings Cfg => C.ChocoboRacing;
 
     // For the debug overlay.
@@ -252,7 +255,9 @@ internal static unsafe class ChocoboRaceDriver
             {
                 var laneWidth = Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), MinLaneWidth, MaxLaneWidth);
                 ChocoboRaceDiag.NotePose(lateral, currentLane, raceSpeed, steerReason);
-                Steer(lateral, GetSteerTarget(lanes, currentLane, lateral), hasRacer ? ServerTurn(racer) : 0, laneWidth, commands);
+                var steerTarget = GetSteerTarget(lanes, currentLane, lateral);
+                ChocoboRaceDiag.NoteAim(steerTarget);
+                Steer(lateral, steerTarget, hasRacer ? ServerTurn(racer) : 0, laneWidth, commands);
                 ChocoboRaceDiag.NotePose(lateral, currentLane, raceSpeed, steerReason);
             }
         }
@@ -874,7 +879,9 @@ internal static unsafe class ChocoboRaceDriver
             else
             {
                 steerReason = $"Going around a racer (lane {goAroundLane + 1})";
-                return ChocoboRaceTrack.GetLaneLateral(lanes, goAroundLane, Player.Position);
+                var around = ChocoboRaceTrack.GetLaneLateral(lanes, goAroundLane, Player.Position);
+                ChocoboRaceDiag.NoteLaneChoice("around", goAroundLane, around);
+                return around;
             }
         }
 
@@ -886,11 +893,18 @@ internal static unsafe class ChocoboRaceDriver
                 goAroundLane = side;
                 goAroundUntil = now + GoAroundCommitMs;
                 steerReason = $"Going around a racer (lane {goAroundLane + 1})";
-                return ChocoboRaceTrack.GetLaneLateral(lanes, goAroundLane, Player.Position);
+                var around = ChocoboRaceTrack.GetLaneLateral(lanes, goAroundLane, Player.Position);
+                ChocoboRaceDiag.NoteLaneChoice("around", goAroundLane, around);
+                return around;
             }
         }
 
         steerReason = target == null ? "Holding course" : Cfg.FreeLane ? $"Taking the inside of the corner (lane {insideLane + 1})" : "Back to the preferred lanes";
+        if (target != null && Cfg.FreeLane && insideLane >= 0)
+        {
+            ChocoboRaceDiag.NoteLaneChoice("inside", insideLane, target.Value);
+        }
+
         return target;
     }
 
@@ -1133,8 +1147,18 @@ internal static unsafe class ChocoboRaceDriver
         {
             // Red and purple panels are the only bad magicked panels. A failed lateral read used to drop the panel.
             if (!obj.BaseId.EqualsAny(ChocoboRaceTrack.BadTreasures) ||
-                !TryMeasure(lanes, obj.Position, out var panelGap, out var panelDistance, out var panelLateral) ||
-                panelGap > HazardRange || panelGap < -2f)
+                !TryMeasure(lanes, obj.Position, out var panelGap, out var panelDistance, out var panelLateral))
+            {
+                continue;
+            }
+
+            // A panel already behind the bird is still useful when a later bump is logged.
+            if (panelGap < -2f && panelGap >= -8f)
+            {
+                ChocoboRaceDiag.NoteBadPanel(obj.BaseId, obj.GameObjectId, panelGap, panelLateral);
+            }
+
+            if (panelGap > HazardRange || panelGap < -2f)
             {
                 continue;
             }
@@ -1217,6 +1241,19 @@ internal static unsafe class ChocoboRaceDriver
 
         if (gap > HazardRange || gap < -3f)
         {
+            // Driving still ignores a monster once it is more than 3 behind. The close log covers gap -4.
+            if (gap >= -4f && gap < -3f)
+            {
+                var behindRadius = Math.Max(1.1f, obj.HitboxRadius);
+                var behindClearance = Math.Max(MonsterClearance, behindRadius / laneWidth + 0.55f);
+                if (ChocoboRaceTrack.IsMovingHazard(obj))
+                {
+                    behindClearance += 0.45f;
+                }
+
+                ChocoboRaceDiag.NoteCloseMonster(obj.BaseId, obj.GameObjectId, gap, lateral, PredictLateralForLog(obj, lateral, gap), behindClearance);
+            }
+
             return;
         }
 
@@ -1226,6 +1263,11 @@ internal static unsafe class ChocoboRaceDriver
         if (ChocoboRaceTrack.IsMovingHazard(obj))
         {
             clearance += 0.45f;
+        }
+
+        if (gap <= 42f)
+        {
+            ChocoboRaceDiag.NoteCloseMonster(obj.BaseId, obj.GameObjectId, gap, lateral, predicted, clearance);
         }
 
         var jumpable = ChocoboRaceTrack.CanJumpHazard(obj);
@@ -1347,6 +1389,26 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         var dt = (now - previous.At) / 1000f;
+        if (dt is <= 0.02f or > 0.6f)
+        {
+            return lateral;
+        }
+
+        var lateralSpeed = (lateral - previous.Lateral) / dt;
+        var arrival = gap / Math.Max(raceSpeed, 8f);
+        return lateral + lateralSpeed * Math.Clamp(arrival, 0f, 1.4f);
+    }
+
+    // Same prediction as PredictLateral, without updating the motion the driver uses.
+    private static float PredictLateralForLog(IGameObject obj, float lateral, float gap)
+    {
+        var previous = HazardMotion.GetValueOrDefault(obj.GameObjectId);
+        if (previous.At == 0)
+        {
+            return lateral;
+        }
+
+        var dt = (Environment.TickCount64 - previous.At) / 1000f;
         if (dt is <= 0.02f or > 0.6f)
         {
             return lateral;
@@ -1790,10 +1852,12 @@ internal static unsafe class ChocoboRaceDriver
             if (ChocoboRaceTrack.IsHazard(obj))
             {
                 ChocoboRaceCofferTrial.NoteMonster(lateral, gap);
+                ChocoboRaceDiag.NoteMonster(obj.BaseId, obj.GameObjectId, gap, lateral);
             }
             else if (obj.BaseId == ChocoboRaceTrack.RacingChocoboDataId && obj.OwnerId != self)
             {
                 ChocoboRaceCofferTrial.NoteRacer(lateral, gap);
+                ChocoboRaceDiag.NoteRacer(obj.GameObjectId, gap, lateral);
             }
         }
     }

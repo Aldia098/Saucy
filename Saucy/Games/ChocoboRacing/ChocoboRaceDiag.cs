@@ -1,4 +1,6 @@
 using Dalamud.Game.ClientState.Objects.Types;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.GoldSaucer;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -11,8 +13,15 @@ namespace Saucy.ChocoboRacing;
 // Compact INF lines for reconstructing a missed trap or coffer. Debug race rows are not saved by Dalamud.
 internal static unsafe class ChocoboRaceDiag
 {
-    private const int MaxLines = 400;
+    // Close monster lines are rate-limited, but a race with several monsters needs more than the old cap.
+    private const int MaxLines = 900;
     private const int FlushEvery = 25;
+    private const long MonsterLineMs = 100;
+    private const float MonsterNearMin = -4f;
+    private const float MonsterNearMax = 8f;
+    private const float SmallStaminaDrop = 3f;
+    private const float SuddenSpeedDrop = 2f;
+    private const float LaneOverlap = 1.8f;
     // StatusFlags bit N is ChocoboRaceStatus row N. Rows 6-10 are the trap and monster hits.
     // Row 2 is the sprint the driver already reads. Rows 1, 11 and 12 have no Status sheet link; they showed up
     // with sprint, item use, and panel pickups, and they are not trap hits.
@@ -22,6 +31,10 @@ internal static unsafe class ChocoboRaceDiag
     private static readonly HashSet<ulong> Seen = [];
     private static readonly Dictionary<ulong, TrackedPickup> Pickups = [];
     private static readonly Dictionary<ulong, TrackedPanel> Panels = [];
+    private static readonly Dictionary<ulong, TrackedMonster> Monsters = [];
+    private static readonly Dictionary<ulong, TrackedBody> Racers = [];
+    private static readonly Dictionary<ulong, long> LaneLoggedAt = [];
+    private static readonly List<ulong> PassScratch = [];
     private static readonly StringBuilder Pending = new();
     private static string? path;
     private static int lines;
@@ -43,12 +56,33 @@ internal static unsafe class ChocoboRaceDiag
     private static string lastNear = "none";
     private static bool haveSample;
     private static long lastStaminaSampleAt;
+    private static float lastAim = float.NaN;
+    private static float lastSpeedSample = 12f;
+    private static long lastBumpAt;
     private const uint SuperSprintFlag = 1u << 23;
 
     internal readonly record struct CofferHeight(float ObjectY, float TrackY, float ChocoboY, float AboveTrack, bool TrackKnown, string Mode);
 
     private readonly record struct TrackedPickup(string Kind, uint DataId, float Gap, float Lateral, bool Done, int Stamp, CofferHeight? Height, bool Chosen);
     private readonly record struct TrackedPanel(uint DataId, float Gap, float Lateral, bool Passed);
+    private readonly record struct TrackedBody(float Gap, float Lateral, int Stamp);
+
+    private struct TrackedMonster
+    {
+        public uint DataId;
+        public float Gap;
+        public float Lateral;
+        public float Predicted;
+        public float Clearance;
+        public int Stamp;
+        public long LoggedAt;
+        public bool InWindow;
+        public bool Passed;
+        public float MinDist;
+        public float MinGap;
+        public float SpeedBefore;
+        public float StaminaBefore;
+    }
 
     public static void Begin()
     {
@@ -70,9 +104,15 @@ internal static unsafe class ChocoboRaceDiag
         lastNear = "none";
         haveSample = false;
         lastStaminaSampleAt = 0;
+        lastAim = float.NaN;
+        lastSpeedSample = 12f;
+        lastBumpAt = 0;
         Seen.Clear();
         Pickups.Clear();
         Panels.Clear();
+        Monsters.Clear();
+        Racers.Clear();
+        LaneLoggedAt.Clear();
         Pending.Clear();
         try
         {
@@ -87,6 +127,7 @@ internal static unsafe class ChocoboRaceDiag
 
         var cfg = C.ChocoboRacing;
         Write($"start terr={Svc.ClientState.TerritoryType} lane={ChocoboRaceDriver.CurrentLane} spd={ChocoboRaceDriver.CurrentSpeed:F1} dyn={(cfg.DynamicStaminaManagement ? 1 : 0)} ssstart={(cfg.SuperSprintAtStart ? 1 : 0)} final={cfg.FinalSprintPercent}");
+        WriteBird();
     }
 
     public static void End()
@@ -103,6 +144,9 @@ internal static unsafe class ChocoboRaceDiag
         Seen.Clear();
         Pickups.Clear();
         Panels.Clear();
+        Monsters.Clear();
+        Racers.Clear();
+        LaneLoggedAt.Clear();
     }
 
     public static void NotePose(float lateral, int lane, float speed, string reason)
@@ -111,6 +155,146 @@ internal static unsafe class ChocoboRaceDiag
         lastLane = lane;
         lastSpeed = speed;
         lastReason = Token(reason);
+    }
+
+    public static void NoteAim(float? aim)
+    {
+        lastAim = aim ?? float.NaN;
+    }
+
+    // Called only while a monster is already being measured for driving. No list is built when none is close.
+    public static void NoteCloseMonster(uint id, ulong oid, float gap, float lateral, float predicted, float clearance)
+    {
+        if (!open)
+        {
+            return;
+        }
+
+        var monster = Monsters.TryGetValue(oid, out var existing) ? existing : new TrackedMonster
+        {
+            DataId = id,
+            MinDist = float.MaxValue,
+            SpeedBefore = lastSpeed,
+            StaminaBefore = lastStamina,
+        };
+        monster.DataId = id;
+        monster.Gap = gap;
+        monster.Lateral = lateral;
+        monster.Predicted = predicted;
+        monster.Clearance = clearance;
+        monster.Stamp = stamp;
+
+        if (gap >= MonsterNearMin && gap <= MonsterNearMax)
+        {
+            if (!monster.InWindow)
+            {
+                monster.InWindow = true;
+                monster.SpeedBefore = lastSpeed;
+                monster.StaminaBefore = CurrentStamina();
+                monster.MinDist = float.MaxValue;
+            }
+
+            var dist = MathF.Abs(lateral - lastLateral);
+            if (dist < monster.MinDist)
+            {
+                monster.MinDist = dist;
+                monster.MinGap = gap;
+            }
+
+            var now = Environment.TickCount64;
+            if (now - monster.LoggedAt >= MonsterLineMs)
+            {
+                monster.LoggedAt = now;
+                var aim = float.IsNaN(lastAim) ? "none" : lastAim.ToString("F2", CultureInfo.InvariantCulture);
+                var targetLane = float.IsNaN(lastAim) ? -1 : (int)MathF.Round(lastAim);
+                Write($"mob id={id} oid={oid:X} gap={gap:F2} lat={lateral:F2} pred={predicted:F2} our={lastLateral:F2} dist={dist:F2} spd={lastSpeed:F1} air={(ChocoboRaceDriver.JumpInAir ? 1 : 0)} why={lastReason} tlane={targetLane} aim={aim} lane={lastLane}");
+            }
+        }
+        else if (monster.InWindow && !monster.Passed && gap < MonsterNearMin)
+        {
+            WritePass(oid, ref monster);
+        }
+
+        Monsters[oid] = monster;
+    }
+
+    public static void NoteMonster(uint id, ulong oid, float gap, float lateral)
+    {
+        if (!open)
+        {
+            return;
+        }
+
+        var monster = Monsters.TryGetValue(oid, out var existing) ? existing : new TrackedMonster
+        {
+            DataId = id,
+            MinDist = float.MaxValue,
+            Predicted = lateral,
+            Clearance = LaneOverlap,
+        };
+        monster.DataId = id;
+        monster.Gap = gap;
+        monster.Lateral = lateral;
+        monster.Stamp = stamp;
+        if (monster.InWindow && !monster.Passed && gap < MonsterNearMin)
+        {
+            WritePass(oid, ref monster);
+        }
+
+        Monsters[oid] = monster;
+    }
+
+    public static void NoteRacer(ulong oid, float gap, float lateral)
+    {
+        if (!open)
+        {
+            return;
+        }
+
+        Racers[oid] = new TrackedBody(gap, lateral, stamp);
+    }
+
+    public static void NoteBadPanel(uint id, ulong oid, float gap, float lateral)
+    {
+        if (!open)
+        {
+            return;
+        }
+
+        var passed = Panels.TryGetValue(oid, out var previous) && previous.Passed;
+        Panels[oid] = new TrackedPanel(id, gap, lateral, passed);
+    }
+
+    public static void NoteLaneChoice(string kind, int lane, float laneLateral)
+    {
+        if (!open || Monsters.Count == 0)
+        {
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        foreach (var (oid, monster) in Monsters)
+        {
+            if (monster.Stamp != stamp || monster.Gap > 42f || monster.Gap < MonsterNearMin)
+            {
+                continue;
+            }
+
+            var currentHit = MathF.Abs(monster.Lateral - laneLateral) < Math.Max(LaneOverlap, monster.Clearance);
+            var predictedHit = MathF.Abs(monster.Predicted - laneLateral) < Math.Max(LaneOverlap, monster.Clearance);
+            if (!currentHit && !predictedHit)
+            {
+                continue;
+            }
+
+            if (LaneLoggedAt.TryGetValue(oid, out var logged) && now - logged < MonsterLineMs)
+            {
+                continue;
+            }
+
+            LaneLoggedAt[oid] = now;
+            Write($"lane kind={kind} lane={lane} aim={laneLateral:F2} id={monster.DataId} oid={oid:X} gap={monster.Gap:F2} lat={monster.Lateral:F2} pred={monster.Predicted:F2} our={lastLateral:F2}");
+        }
     }
 
     public static void See(IGameObject obj, string kind, float gap, float lateral, float clearance, bool jumpable, CofferHeight? height = null)
@@ -304,6 +488,21 @@ internal static unsafe class ChocoboRaceDiag
             {
                 MarkNearestPickup(held, prefer: "coffer");
             }
+
+            // Separate from the hit line. The learner still uses its own 8-point threshold.
+            var speedDrop = lastSpeedSample - lastSpeed;
+            var smallDrop = staminaDrop >= SmallStaminaDrop && !(superSprint && harmful == 0);
+            if (harmful != 0 || smallDrop || speedDrop >= SuddenSpeedDrop)
+            {
+                var nowBump = Environment.TickCount64;
+                if (nowBump - lastBumpAt >= 200)
+                {
+                    lastBumpAt = nowBump;
+                    var why = harmful != 0 ? "status" : smallDrop ? "stamina" : "speed";
+                    WriteBump(why, added, flags, stamina, staminaDrop, speedDrop);
+                    Flush();
+                }
+            }
         }
 
         foreach (var oid in Pickups.Keys.ToArray())
@@ -349,15 +548,139 @@ internal static unsafe class ChocoboRaceDiag
             Write($"stam stamina={stamina:F1} progress={progress:F1} sprint={(((flags & (1u << 2)) != 0) ? 1 : 0)} super={(((flags & SuperSprintFlag) != 0) ? 1 : 0)} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
         }
 
+        FinishMonsterPasses();
+
         lastFlags = flags;
         lastStamina = stamina;
         lastHeld = held;
+        lastSpeedSample = lastSpeed;
         haveSample = true;
         stamp++;
         if (lines > 0 && lines % FlushEvery == 0)
         {
             Flush();
         }
+    }
+
+    private static float CurrentStamina()
+    {
+        if (haveSample)
+        {
+            return lastStamina;
+        }
+
+        return ChocoboRaceReader.TryGetLocalRacer(out var racer) ? ChocoboRaceReader.GetStaminaPercent(racer) : 0f;
+    }
+
+    private static void WriteBird()
+    {
+        var manager = RaceChocoboManager.Instance();
+        if (manager == null || manager->State != RaceChocoboManager.RaceChocoboState.Loaded)
+        {
+            Write("bird loaded=0");
+            return;
+        }
+
+        Write($"bird loaded=1 rank={manager->Rank} pedigree={manager->GetPedigreeLevel()} rating={manager->GetRating()} speed={manager->MaximumSpeed} acceleration={manager->Acceleration} endurance={manager->Endurance} stamina={manager->Stamina} cunning={manager->Cunning} abilities={manager->AbilityHereditary},{manager->AbilityLearned}");
+    }
+
+    private static void WritePass(ulong oid, ref TrackedMonster monster)
+    {
+        monster.Passed = true;
+        monster.InWindow = false;
+        var stamina = haveSample ? lastStamina : monster.StaminaBefore;
+        Write($"passmob id={monster.DataId} oid={oid:X} mindist={monster.MinDist:F2} gap={monster.MinGap:F2} spd0={monster.SpeedBefore:F1} spd1={lastSpeed:F1} stam0={monster.StaminaBefore:F1} stam1={stamina:F1}");
+    }
+
+    private static void FinishMonsterPasses()
+    {
+        if (Monsters.Count == 0)
+        {
+            return;
+        }
+
+        PassScratch.Clear();
+        foreach (var (oid, monster) in Monsters)
+        {
+            if (monster.Passed || !monster.InWindow)
+            {
+                continue;
+            }
+
+            // The monster left the window, or it vanished after the closest approach.
+            if (monster.Gap < MonsterNearMin || stamp - monster.Stamp >= 2)
+            {
+                PassScratch.Add(oid);
+            }
+        }
+
+        foreach (var oid in PassScratch)
+        {
+            var monster = Monsters[oid];
+            WritePass(oid, ref monster);
+            Monsters[oid] = monster;
+        }
+    }
+
+    private static void WriteBump(string why, uint added, uint flags, float stamina, float staminaDrop, float speedDrop)
+    {
+        Write($"bump why={why} add={added:X} flags={flags:X} stamina={stamina:F1} drop={staminaDrop:F1} spd={lastSpeed:F1} spdrop={speedDrop:F1} lane={lastLane} our={lastLateral:F2} air={(ChocoboRaceDriver.JumpInAir ? 1 : 0)} {NearestText()}");
+    }
+
+    private static string NearestText()
+    {
+        var mob = "none";
+        var mobScore = float.MaxValue;
+        foreach (var (oid, monster) in Monsters)
+        {
+            if (stamp - monster.Stamp > 2)
+            {
+                continue;
+            }
+
+            var score = MathF.Abs(monster.Gap) + MathF.Abs(monster.Lateral - lastLateral);
+            if (score < mobScore)
+            {
+                mobScore = score;
+                mob = $"id={monster.DataId} oid={oid:X} gap={monster.Gap:F2} dist={MathF.Abs(monster.Lateral - lastLateral):F2}";
+            }
+        }
+
+        var racer = "none";
+        var racerScore = float.MaxValue;
+        foreach (var (oid, body) in Racers)
+        {
+            if (stamp - body.Stamp > 2)
+            {
+                continue;
+            }
+
+            var score = MathF.Abs(body.Gap) + MathF.Abs(body.Lateral - lastLateral);
+            if (score < racerScore)
+            {
+                racerScore = score;
+                racer = $"oid={oid:X} gap={body.Gap:F2} dist={MathF.Abs(body.Lateral - lastLateral):F2}";
+            }
+        }
+
+        var panel = "none";
+        var panelScore = float.MaxValue;
+        foreach (var (oid, tracked) in Panels)
+        {
+            if (tracked.Gap < -8f || tracked.Gap > 30f)
+            {
+                continue;
+            }
+
+            var score = MathF.Abs(tracked.Gap) + MathF.Abs(tracked.Lateral - lastLateral);
+            if (score < panelScore)
+            {
+                panelScore = score;
+                panel = $"id={tracked.DataId} oid={oid:X} gap={tracked.Gap:F2} dist={MathF.Abs(tracked.Lateral - lastLateral):F2}";
+            }
+        }
+
+        return $"mob={mob} racer={racer} panel={panel}";
     }
 
     private static void WritePanelDistances(string why)
