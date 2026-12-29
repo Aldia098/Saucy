@@ -263,7 +263,13 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         var ourLateral = ChocoboRaceTrack.TryGetLateral(lanes, Player.Position, out var measured) ? measured : CurrentLane;
-        ChocoboRaceCofferTrial.FinishFrame(Svc.ClientState.TerritoryType, director->HeldItem, ourLateral);
+        NoteNearbyCauses(lanes);
+        if (hasRacer)
+        {
+            ChocoboRaceCofferTrial.Observe(Svc.ClientState.TerritoryType, ChocoboRaceReader.GetStaminaPercent(racer), racer.StatusFlags, ourLateral, Cfg.LearnRaceChoices);
+        }
+
+        ChocoboRaceCofferTrial.FinishFrame(Svc.ClientState.TerritoryType, director->HeldItem, ourLateral, Cfg.LearnRaceChoices);
         ChocoboRaceDiag.Tick();
         Wanted.Clear();
         Wanted.UnionWith(commands);
@@ -1069,16 +1075,23 @@ internal static unsafe class ChocoboRaceDriver
 
             var aboveTrack = trackKnown ? obj.Position.Y - trackY : float.NaN;
             var decision = flying
-                ? ChocoboRaceCofferTrial.Decide(Svc.ClientState.TerritoryType, obj.BaseId, lateral, aboveTrack, trackKnown)
+                ? ChocoboRaceCofferTrial.Decide(Cfg.LearnRaceChoices, Svc.ClientState.TerritoryType, obj.BaseId, lateral, obj.Position.X, obj.Position.Z, aboveTrack, trackKnown)
                 : (Jump: false, Mode: "");
             var inAir = decision.Jump;
-            ahead.Add(new(gap, distance, inAir, obj.GameObjectId, false, false, false, lateral, PanelHalfWidth,
+            var pickupClear = flying
+                ? PanelHalfWidth
+                : ChocoboRaceCofferTrial.BoostOffset(Cfg.LearnRaceChoices, Svc.ClientState.TerritoryType, obj.BaseId, obj.Position.X, obj.Position.Z, PanelHalfWidth);
+            ahead.Add(new(gap, distance, inAir, obj.GameObjectId, false, false, false, lateral, pickupClear,
                 Math.Max(1.1f, obj.HitboxRadius)));
-            ChocoboRaceDiag.See(obj, flying ? "coffer" : "panel", gap, lateral, PanelHalfWidth, inAir,
+            ChocoboRaceDiag.See(obj, flying ? "coffer" : "panel", gap, lateral, pickupClear, inAir,
                 flying ? new ChocoboRaceDiag.CofferHeight(obj.Position.Y, trackY, Player.Position.Y, aboveTrack, trackKnown, decision.Mode) : null);
             if (flying)
             {
-                ChocoboRaceCofferTrial.Note(obj.GameObjectId, obj.BaseId, lateral, gap, decision.Mode);
+                ChocoboRaceCofferTrial.Note(obj.GameObjectId, obj.BaseId, lateral, gap, raceSpeed, obj.Position.X, obj.Position.Z, decision.Mode);
+            }
+            else
+            {
+                ChocoboRaceCofferTrial.NotePanel(obj.GameObjectId, obj.BaseId, lateral, gap, raceSpeed, obj.Position.X, obj.Position.Z, bad: false);
             }
         }
     }
@@ -1102,9 +1115,11 @@ internal static unsafe class ChocoboRaceDriver
             var clearance = red
                 ? RedPanelHalfWidth
                 : Math.Max(PanelHalfWidth, Math.Max(PanelRadius, obj.HitboxRadius) / laneWidth + 0.35f);
+            (clearance, radius) = ChocoboRaceCofferTrial.PanelLimits(Cfg.LearnRaceChoices, Svc.ClientState.TerritoryType, obj.BaseId, obj.Position.X, obj.Position.Z, clearance, radius);
             ahead.Add(new(panelGap, panelDistance, false, obj.GameObjectId, true, false, true,
                 Math.Clamp(panelLateral, 0f, last), clearance, radius));
             ChocoboRaceDiag.See(obj, "trap", panelGap, panelLateral, clearance, true);
+            ChocoboRaceCofferTrial.NotePanel(obj.GameObjectId, obj.BaseId, panelLateral, panelGap, raceSpeed, obj.Position.X, obj.Position.Z, bad: true);
         }
 
         var goobbueNearby = false;
@@ -1447,7 +1462,8 @@ internal static unsafe class ChocoboRaceDriver
         {
             if (pickup.Bad || pickup.Gap > PickupLookRange || !CanReachPickup(pickup, lateral) ||
                 PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral) ||
-                RedPanelAfterPickup(ahead, pickup))
+                RedPanelAfterPickup(ahead, pickup) ||
+                SkipLearnedCoffer(pickup))
             {
                 continue;
             }
@@ -1635,17 +1651,60 @@ internal static unsafe class ChocoboRaceDriver
         return insideLane;
     }
 
+    private static void NoteNearbyCauses(List<List<Vector3>> lanes)
+    {
+        var self = Player.Object?.EntityId;
+        foreach (var obj in Svc.Objects)
+        {
+            if (!TryMeasure(lanes, obj.Position, out var gap, out _, out var lateral))
+            {
+                continue;
+            }
+
+            if (ChocoboRaceTrack.IsHazard(obj))
+            {
+                ChocoboRaceCofferTrial.NoteMonster(lateral, gap);
+            }
+            else if (obj.BaseId == ChocoboRaceTrack.RacingChocoboDataId && obj.OwnerId != self)
+            {
+                ChocoboRaceCofferTrial.NoteRacer(lateral, gap);
+            }
+        }
+    }
+
+    private static bool SkipLearnedCoffer(RaceTarget pickup) =>
+        ChocoboRaceCofferTrial.ShouldSkipLive(Cfg.LearnRaceChoices, pickup.Id);
+
+    private static bool LiveCofferGap(ulong id, out float gap)
+    {
+        gap = ChocoboRaceCofferTrial.LiveCofferJumpGap(Cfg.LearnRaceChoices, id, 8.2f);
+        return true;
+    }
+
+    private static bool LivePanelLead(ulong id, float fallback, out float lead)
+    {
+        lead = ChocoboRaceCofferTrial.LivePanelJumpLead(Cfg.LearnRaceChoices, id, fallback);
+        return true;
+    }
+
     private static void Jump(bool inAir, float impactGap)
     {
         if (inAir)
         {
             // A flying coffer missed when the jump started at impact 4.8. The coffer that was collected
             // started at 5.6, so the lead floor is raised to match that jump.
-            var lead = JumpLead(8.2f);
-            var fired = JumpNow(impactGap, 8.2f);
+            var minimum = 8.2f;
+            if (commitment is { } chosen && LiveCofferGap(chosen.Id, out var learnedGap))
+            {
+                minimum = learnedGap;
+            }
+
+            var lead = JumpLead(minimum);
+            var fired = JumpNow(impactGap, minimum);
             if (fired)
             {
                 ChocoboRaceDiag.NoteCofferJump(commitment?.Id ?? 0);
+                ChocoboRaceCofferTrial.NoteCofferJump(commitment?.Id ?? 0, impactGap);
             }
 
             ChocoboRaceDiag.Jump(commitment?.Id ?? 0, impactGap, impactGap, lead, fired, JumpWhy(impactGap, lead, fired, "coffer"));
@@ -1686,7 +1745,16 @@ internal static unsafe class ChocoboRaceDriver
                 // Starting about half a second before gap 5 leaves the chocobo airborne when the trigger begins.
                 var panel = threat.Radius >= PanelTriggerRadius;
                 var lead = panel ? Math.Max(4.0f, JumpSpeed() * 0.55f) : JumpLead(JumpOverDistance);
+                if (panel && LivePanelLead(threat.Id, lead, out var learnedLead))
+                {
+                    lead = learnedLead;
+                }
+
                 var fired = panel ? JumpNowLead(impact, lead) : JumpNow(impact, JumpOverDistance);
+                if (fired && panel)
+                {
+                    ChocoboRaceCofferTrial.NotePanelJump(threat.Id, impact);
+                }
                 ChocoboRaceDiag.Jump(threat.Id, threat.Gap, impact, lead, fired, JumpWhy(impact, lead, fired, "lead"));
             }
 
@@ -1802,6 +1870,7 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         director->UseItem(itemId);
+        ChocoboRaceCofferTrial.NoteOwnItem(itemId);
         ChocoboRaceDiag.Use("item", itemId, ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Debug($"[ChocoboRacing] Used race item {itemId}");
     }
@@ -1872,6 +1941,7 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         director->UseAbility(abilityId);
+        ChocoboRaceCofferTrial.NoteOwnAbility(abilityId);
         ChocoboRaceDiag.Use("ability", abilityId, ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Debug($"[ChocoboRacing] Used race ability {abilityId}");
         return true;
