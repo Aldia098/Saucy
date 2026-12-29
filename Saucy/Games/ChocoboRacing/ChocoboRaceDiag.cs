@@ -31,6 +31,8 @@ internal static unsafe class ChocoboRaceDiag
     private static string lastAct = "";
     private static string lastJump = "";
     private static readonly HashSet<ulong> FiredJumps = [];
+    private static readonly HashSet<ulong> CofferJumps = [];
+    private static readonly HashSet<ulong> CofferDecisions = [];
     private static uint lastFlags;
     private static float lastStamina;
     private static byte lastHeld;
@@ -43,7 +45,9 @@ internal static unsafe class ChocoboRaceDiag
     private static long lastStaminaSampleAt;
     private const uint SuperSprintFlag = 1u << 23;
 
-    private readonly record struct TrackedPickup(string Kind, uint DataId, float Gap, float Lateral, bool Done, int Stamp);
+    internal readonly record struct CofferHeight(float ObjectY, float TrackY, float ChocoboY, float AboveTrack, bool TrackKnown, string Mode);
+
+    private readonly record struct TrackedPickup(string Kind, uint DataId, float Gap, float Lateral, bool Done, int Stamp, CofferHeight? Height, bool Chosen);
     private readonly record struct TrackedPanel(uint DataId, float Gap, float Lateral, bool Passed);
 
     public static void Begin()
@@ -61,6 +65,8 @@ internal static unsafe class ChocoboRaceDiag
         lastAct = "";
         lastJump = "";
         FiredJumps.Clear();
+        CofferJumps.Clear();
+        CofferDecisions.Clear();
         lastNear = "none";
         haveSample = false;
         lastStaminaSampleAt = 0;
@@ -107,7 +113,7 @@ internal static unsafe class ChocoboRaceDiag
         lastReason = Token(reason);
     }
 
-    public static void See(IGameObject obj, string kind, float gap, float lateral, float clearance, bool jumpable)
+    public static void See(IGameObject obj, string kind, float gap, float lateral, float clearance, bool jumpable, CofferHeight? height = null)
     {
         if (!open)
         {
@@ -136,7 +142,14 @@ internal static unsafe class ChocoboRaceDiag
                 Write($"pick kind=panel id={obj.BaseId} oid={obj.GameObjectId:X} gap={gap:F2} held=0 lane={lastLane} our={lastLateral:F2}");
             }
 
-            Pickups[obj.GameObjectId] = new TrackedPickup(kind, obj.BaseId, gap, lateral, done, stamp);
+            var previousPickup = Pickups.TryGetValue(obj.GameObjectId, out var existing) ? existing : default;
+            var keptHeight = height ?? previousPickup.Height;
+            if (keptHeight is { } current && height is { } fresh)
+            {
+                keptHeight = fresh with { Mode = string.IsNullOrEmpty(fresh.Mode) ? current.Mode : fresh.Mode };
+            }
+
+            Pickups[obj.GameObjectId] = new TrackedPickup(kind, obj.BaseId, gap, lateral, done, stamp, keptHeight, previousPickup.Chosen);
         }
         else
         {
@@ -149,7 +162,7 @@ internal static unsafe class ChocoboRaceDiag
         }
 
         var nameId = obj is IBattleNpc npc ? npc.NameId : 0;
-        Write($"see kind={kind} id={obj.BaseId} name={nameId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} clear={clearance:F2} jump={(jumpable ? 1 : 0)} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
+        Write($"see kind={kind} id={obj.BaseId} name={nameId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} clear={clearance:F2} jump={(jumpable ? 1 : 0)} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}{HeightText(obj.GameObjectId, height, fired: false)}");
     }
 
     public static void Use(string kind, uint id, float stamina)
@@ -182,6 +195,11 @@ internal static unsafe class ChocoboRaceDiag
             lastNear = $"{kind}:{oid:X}";
         }
 
+        if (kind == "coffer" && why == "chosen" && Pickups.TryGetValue(oid, out var chosen))
+        {
+            Pickups[oid] = chosen with { Chosen = true };
+        }
+
         var clearText = kind is "dodge" or "hold" ? $" clear={clear:F2}" : "";
         Write($"act kind={kind} oid={oid:X} gap={gap:F2} lat={lateral:F2}{clearText} lane={lane} our={lastLateral:F2} spd={lastSpeed:F1} why={why}");
     }
@@ -212,7 +230,32 @@ internal static unsafe class ChocoboRaceDiag
             FiredJumps.Add(oid);
         }
 
-        Write($"jump oid={oid:X} gap={gap:F2} impact={impact:F2} lead={lead:F2} fired={(fired ? 1 : 0)} why={why} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
+        var mode = why is "coffer" or "early" or "late" or "throttle" ? ModeText(oid) : "";
+        Write($"jump oid={oid:X} gap={gap:F2} impact={impact:F2} lead={lead:F2} fired={(fired ? 1 : 0)} why={why} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}{mode}");
+    }
+
+    public static void NoteCofferJump(ulong oid)
+    {
+        if (oid != 0)
+        {
+            CofferJumps.Add(oid);
+        }
+    }
+
+    // A coffer the comparison leaves on the ground still gets one decision line. A hazard jump is not this line.
+    public static void CofferDecision(ulong oid, bool jump)
+    {
+        if (!open || jump || !CofferDecisions.Add(oid))
+        {
+            return;
+        }
+
+        if (!Pickups.TryGetValue(oid, out var pickup) || pickup.Height is not { Mode: "nojump" or "learned" })
+        {
+            return;
+        }
+
+        Write($"jump oid={oid:X} gap={pickup.Gap:F2} impact={pickup.Gap:F2} lead=0.00 fired=0 why=coffer lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}{ModeText(oid)}");
     }
 
     public static void Tick()
@@ -286,7 +329,7 @@ internal static unsafe class ChocoboRaceDiag
 
             Pickups[oid] = pickup with { Done = true };
             var why = held != 0 ? "holding" : pickup.Gap > -1.2f ? "gone" : "passed";
-            Write($"miss kind={pickup.Kind} id={pickup.DataId} oid={oid:X} gap={pickup.Gap:F2} lat={pickup.Lateral:F2} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} why={why}");
+            Write($"miss kind={pickup.Kind} id={pickup.DataId} oid={oid:X} gap={pickup.Gap:F2} lat={pickup.Lateral:F2} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} why={why}{HeightText(oid, pickup.Height, CofferJumps.Contains(oid))}{ModeText(oid)}");
             Flush();
         }
 
@@ -362,8 +405,31 @@ internal static unsafe class ChocoboRaceDiag
         if (best != 0 && Pickups.TryGetValue(best, out var picked))
         {
             Pickups[best] = picked with { Done = true };
-            Write($"pick kind={picked.Kind} id={picked.DataId} oid={best:X} gap={picked.Gap:F2} held={held} lane={lastLane} our={lastLateral:F2}");
+            Write($"pick kind={picked.Kind} id={picked.DataId} oid={best:X} gap={picked.Gap:F2} held={held} lane={lastLane} our={lastLateral:F2}{HeightText(best, picked.Height, CofferJumps.Contains(best))}{ModeText(best)}");
         }
+    }
+
+    private static string HeightText(ulong oid, CofferHeight? height, bool fired)
+    {
+        if (height is not { } h)
+        {
+            return "";
+        }
+
+        var track = h.TrackKnown ? h.TrackY.ToString("F2", CultureInfo.InvariantCulture) : "none";
+        var dy = h.TrackKnown ? h.AboveTrack.ToString("F2", CultureInfo.InvariantCulture) : "none";
+        var vs = (h.ObjectY - h.ChocoboY).ToString("F2", CultureInfo.InvariantCulture);
+        return $" y={h.ObjectY.ToString("F2", CultureInfo.InvariantCulture)} track={track} oury={h.ChocoboY.ToString("F2", CultureInfo.InvariantCulture)} dy={dy} vs={vs} jumpfired={(fired || CofferJumps.Contains(oid) ? 1 : 0)}";
+    }
+
+    private static string ModeText(ulong oid)
+    {
+        if (!Pickups.TryGetValue(oid, out var pickup) || pickup.Height is not { Mode: "jump" or "nojump" or "learned" } height)
+        {
+            return "";
+        }
+
+        return $" mode={height.Mode}";
     }
 
     private static string StatusNames(uint added, float staminaDrop)
