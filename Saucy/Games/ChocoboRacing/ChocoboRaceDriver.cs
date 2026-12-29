@@ -962,9 +962,12 @@ internal static unsafe class ChocoboRaceDriver
 
                         var dodge = kept.DodgeLane;
                         // A moving hazard, or another panel in the same wall, can occupy the lane picked to dodge.
-                        if (LaneBlocked(ahead, dodge, keptTarget.Gap))
+                        // A nearer monster outside that cluster can occupy it too. Re-pick only while this lane stays blocked.
+                        var dodgeHazards = DodgeHazards(ahead);
+                        if (LaneBlocked(ahead, dodge, keptTarget.Gap) ||
+                            ChocoboRaceDodge.NearerHazardBlocksLane(dodgeHazards, dodge, keptTarget.Gap, keptTarget.Id))
                         {
-                            dodge = DodgeLane(ahead, keptTarget, lateral, last);
+                            dodge = DodgeLane(ahead, keptTarget, lateral, last, dodgeHazards);
                             commitment = kept with { DodgeLane = dodge };
                         }
 
@@ -1776,6 +1779,17 @@ internal static unsafe class ChocoboRaceDriver
                               MathF.Abs(t.Gap - aroundGap) <= (t.Clearance >= RedPanelHalfWidth ? RedPanelSequenceGap : HazardClusterGap));
     }
 
+    private static List<ChocoboRaceDodge.Hazard> DodgeHazards(List<RaceTarget> ahead)
+    {
+        var hazards = new List<ChocoboRaceDodge.Hazard>(ahead.Count);
+        foreach (var target in ahead)
+        {
+            hazards.Add(new(target.Id, target.Gap, target.Lateral, target.PredictedLateral, target.Clearance, target.Bad, target.Moves));
+        }
+
+        return hazards;
+    }
+
     // Taking a coffer is not worth it when the red panels just behind it arrive before the chocobo can leave their lane.
     private static bool RedPanelAfterPickup(List<RaceTarget> ahead, RaceTarget pickup)
     {
@@ -1996,6 +2010,23 @@ internal static unsafe class ChocoboRaceDriver
                 ChocoboRaceDiag.Jump(threat.Id, threat.Gap, impact, lead, fired, JumpWhy(impact, lead, fired, "lead"));
             }
 
+            // Driving still stops at the nearest overlapping hazard. Log a farther one that also overlaps,
+            // so a later race can show whether that hazard was skipped.
+            NoteSkippedJump(ahead, threat, lateral);
+            return;
+        }
+    }
+
+    private static void NoteSkippedJump(List<RaceTarget> ahead, RaceTarget nearest, float lateral)
+    {
+        foreach (var threat in ahead)
+        {
+            if (!threat.Bad || threat.Id == nearest.Id || threat.Gap < nearest.Gap || !OverlapsPath(threat, lateral))
+            {
+                continue;
+            }
+
+            ChocoboRaceDiag.SkipJump(nearest.Id, nearest.Gap, threat.Id, threat.Gap, threat.Lateral, threat.Jumpable);
             return;
         }
     }
@@ -2044,10 +2075,11 @@ internal static unsafe class ChocoboRaceDriver
         return impact <= -1.1f ? "late" : "throttle";
     }
 
-    private static int DodgeLane(List<RaceTarget> ahead, RaceTarget threat, float lateral, int last)
+    private static int DodgeLane(List<RaceTarget> ahead, RaceTarget threat, float lateral, int last, List<ChocoboRaceDodge.Hazard>? hazards = null)
     {
         var currentLane = (int)MathF.Round(lateral);
         var best = -1;
+        hazards ??= DodgeHazards(ahead);
         // A coffer already in sight decides a tied dodge. The middle-lane tie break sent the chocobo
         // to lane 4, and the monster then sat between lane 4 and the coffer on lane 0.
         var pickup = ahead.Where(t => !t.Bad && t.Gap > threat.Gap - 8f && t.Gap < threat.Gap + 24f)
@@ -2056,7 +2088,8 @@ internal static unsafe class ChocoboRaceDriver
             .FirstOrDefault();
         for (var lane = 0; lane <= last; lane++)
         {
-            if (LaneBlocked(ahead, lane, threat.Gap))
+            if (LaneBlocked(ahead, lane, threat.Gap) ||
+                ChocoboRaceDodge.NearerHazardBlocksLane(hazards, lane, threat.Gap, threat.Id))
             {
                 continue;
             }

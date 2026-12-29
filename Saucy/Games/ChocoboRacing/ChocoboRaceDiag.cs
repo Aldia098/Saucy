@@ -54,6 +54,7 @@ internal static unsafe class ChocoboRaceDiag
     private static float lastSpeed = 12f;
     private static string lastReason = "";
     private static string lastNear = "none";
+    private static string lastSkipJump = "";
     private static bool haveSample;
     private static long lastStaminaSampleAt;
     private static float lastAim = float.NaN;
@@ -102,6 +103,7 @@ internal static unsafe class ChocoboRaceDiag
         CofferJumps.Clear();
         CofferDecisions.Clear();
         lastNear = "none";
+        lastSkipJump = "";
         haveSample = false;
         lastStaminaSampleAt = 0;
         lastAim = float.NaN;
@@ -349,6 +351,23 @@ internal static unsafe class ChocoboRaceDiag
         Write($"see kind={kind} id={obj.BaseId} name={nameId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} clear={clearance:F2} jump={(jumpable ? 1 : 0)} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} x={obj.Position.X:F2} z={obj.Position.Z:F2}{HeightText(obj.GameObjectId, height, fired: false)}");
     }
 
+    public static void SkipJump(ulong nearId, float nearGap, ulong farId, float farGap, float farLat, bool farJump)
+    {
+        if (!open)
+        {
+            return;
+        }
+
+        var key = $"{nearId:X}:{farId:X}";
+        if (key == lastSkipJump)
+        {
+            return;
+        }
+
+        lastSkipJump = key;
+        Write($"skipjump near={nearId:X} gap={nearGap:F2} far={farId:X} gap={farGap:F2} lat={farLat:F2} jump={(farJump ? 1 : 0)} our={lastLateral:F2} spd={lastSpeed:F1} air={(ChocoboRaceDriver.JumpInAir ? 1 : 0)} why={lastReason}");
+    }
+
     public static void Learn(string line)
     {
         if (open)
@@ -590,6 +609,12 @@ internal static unsafe class ChocoboRaceDiag
         monster.InWindow = false;
         var stamina = haveSample ? lastStamina : monster.StaminaBefore;
         Write($"passmob id={monster.DataId} oid={oid:X} mindist={monster.MinDist:F2} gap={monster.MinGap:F2} spd0={monster.SpeedBefore:F1} spd1={lastSpeed:F1} stam0={monster.StaminaBefore:F1} stam1={stamina:F1}");
+        // A dodge that ends 0.7 to 2.0 lanes away is close enough to bump. Record the lane choice that produced it.
+        if (monster.MinDist >= 0.7f && monster.MinDist <= 2.0f)
+        {
+            var aim = float.IsNaN(lastAim) ? "none" : lastAim.ToString("F2", CultureInfo.InvariantCulture);
+            Write($"closedodge id={monster.DataId} oid={oid:X} mindist={monster.MinDist:F2} gap={monster.MinGap:F2} lat={monster.Lateral:F2} our={lastLateral:F2} aim={aim} lane={lastLane} why={lastReason} stamdrop={monster.StaminaBefore - stamina:F1}");
+        }
     }
 
     private static void FinishMonsterPasses()
