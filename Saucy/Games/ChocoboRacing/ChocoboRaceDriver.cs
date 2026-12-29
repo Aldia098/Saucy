@@ -2,7 +2,6 @@ using Dalamud.Hooking;
 using ECommons;
 using ECommons.GameHelpers;
 using ECommons.Throttlers;
-using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.GoldSaucer;
@@ -181,7 +180,7 @@ internal static unsafe class ChocoboRaceDriver
         {
             var currentLane = ChocoboRaceTrack.GetClosestLaneIndex(lanes, Player.Position, out _);
             CurrentLane = currentLane;
-            UseHotbar(lanes);
+            UseRaceActions(lanes);
             if (ChocoboRaceTrack.TryGetLateral(lanes, Player.Position, out var lateral))
             {
                 var laneWidth = Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), MinLaneWidth, MaxLaneWidth);
@@ -195,10 +194,9 @@ internal static unsafe class ChocoboRaceDriver
         else
         {
             StopSteering();
-            if (Cfg.SuperSprintAtStart)
-            {
-                UseHotbar(lanes, SuperSprintAbility);
-            }
+            CurrentLane = ChocoboRaceTrack.GetClosestLaneIndex(lanes, Player.Position, out _);
+            // Super Sprint at the start is gated inside ShouldUseAbility; other items and abilities can still fire here.
+            UseRaceActions(lanes);
         }
 
         Wanted.Clear();
@@ -676,10 +674,12 @@ internal static unsafe class ChocoboRaceDriver
         return best >= 0 ? best : panelLane * 2 <= last ? last : 0;
     }
 
-    private static void UseHotbar(List<List<Vector3>> lanes, uint onlyAbility = 0)
+    // Race items and abilities live on the director. The old path skipped every use when
+    // Player.IsAnimationLocked was set, GetActionStatus rejected the race action, ExecuteSlot missed
+    // the pet/cross hotbar, or the race was still in the start no-steer area.
+    private static void UseRaceActions(List<List<Vector3>> lanes)
     {
-        var hotbars = RaptureHotbarModule.Instance();
-        if (hotbars == null || Player.IsAnimationLocked || !ChocoboRaceReader.TryGetLocalRacer(out var racer))
+        if (!ChocoboRaceReader.TryGetDirector(out var director) || !ChocoboRaceReader.TryGetLocalRacer(out var racer))
         {
             return;
         }
@@ -689,39 +689,138 @@ internal static unsafe class ChocoboRaceDriver
                 [.. Svc.Objects.Where(o => o.BaseId.EqualsAny(ChocoboRaceTrack.FlyingTreasures)).Select(o => o.Position)])
             .Any(t => t.Gap <= ChestItemRange);
 
-        var slots = hotbars->PetHotbar.Slots;
+        TryUseHeldItem(director, racer, isChestAhead);
+        TryUseAbilities(director, racer);
+    }
+
+    private static void TryUseHeldItem(RaceChocoboDirector* director, RaceChocoboDirector.Racer racer, bool isChestAhead)
+    {
+        var itemId = director->HeldItem != 0 ? director->HeldItem : FindHotbarCommand(isItem: true);
+        if (itemId == 0 || Cfg.ExcludedItems.Contains(itemId) || (!isChestAhead && !ShouldUseItem(itemId, racer)))
+        {
+            return;
+        }
+
+        // Throttle before CanUseItem: a failed check prints a game log message.
+        if (!EzThrottler.Throttle("Saucy.ChocoboRacing.UseItem", 1000) || !director->CanUseItem())
+        {
+            return;
+        }
+
+        director->UseItem(itemId);
+        Svc.Log.Debug($"[ChocoboRacing] Used race item {itemId}");
+    }
+
+    private static void TryUseAbilities(RaceChocoboDirector* director, RaceChocoboDirector.Racer racer)
+    {
+        if (!Cfg.UseAbilities)
+        {
+            return;
+        }
+
+        var abilities = director->Abilities;
+        var used = director->AbilityUsed;
+        var found = false;
+        for (var i = 0; i < abilities.Length; i++)
+        {
+            var abilityId = abilities[i];
+            if (abilityId == 0 || (i < used.Length && used[i]))
+            {
+                continue;
+            }
+
+            found = true;
+            if (TryUseAbility(director, racer, abilityId))
+            {
+                return;
+            }
+        }
+
+        if (found)
+        {
+            return;
+        }
+
+        foreach (var abilityId in HotbarCommands(isItem: false))
+        {
+            if (TryUseAbility(director, racer, abilityId))
+            {
+                return;
+            }
+        }
+    }
+
+    private static bool TryUseAbility(RaceChocoboDirector* director, RaceChocoboDirector.Racer racer, uint abilityId)
+    {
+        if (Cfg.ExcludedAbilities.Contains(abilityId) || !ShouldUseAbility(abilityId, racer) ||
+            !EzThrottler.Check("Saucy.ChocoboRacing.UseAbility"))
+        {
+            return false;
+        }
+
+        // CanUseAbility prints a game log message on failure, so a refused ability is not retried every frame.
+        var checkKey = $"Saucy.ChocoboRacing.AbilityCheck.{abilityId}";
+        if (!EzThrottler.Check(checkKey))
+        {
+            return false;
+        }
+
+        if (!director->CanUseAbility(abilityId))
+        {
+            EzThrottler.Throttle(checkKey, 1000);
+            return false;
+        }
+
+        if (!EzThrottler.Throttle("Saucy.ChocoboRacing.UseAbility", 1000))
+        {
+            return false;
+        }
+
+        director->UseAbility(abilityId);
+        Svc.Log.Debug($"[ChocoboRacing] Used race ability {abilityId}");
+        return true;
+    }
+
+    private static uint FindHotbarCommand(bool isItem)
+    {
+        foreach (var commandId in HotbarCommands(isItem))
+        {
+            return commandId;
+        }
+
+        return 0;
+    }
+
+    private static List<uint> HotbarCommands(bool isItem)
+    {
+        var result = new List<uint>();
+        var hotbars = RaptureHotbarModule.Instance();
+        if (hotbars == null)
+        {
+            return result;
+        }
+
+        CollectHotbarCommands(hotbars->PetHotbar.Slots, isItem, result);
+        CollectHotbarCommands(hotbars->PetCrossHotbar.Slots, isItem, result);
+        return result;
+    }
+
+    private static void CollectHotbarCommands(Span<RaptureHotbarModule.HotbarSlot> slots, bool isItem, List<uint> result)
+    {
+        var wanted = isItem
+            ? RaptureHotbarModule.HotbarSlotType.ChocoboRaceItem
+            : RaptureHotbarModule.HotbarSlotType.ChocoboRaceAbility;
         for (var i = 0; i < slots.Length; i++)
         {
             ref var slot = ref slots[i];
-            if (slot.IsEmpty || slot.CommandId == 0)
+            var type = slot.CommandType != RaptureHotbarModule.HotbarSlotType.Empty ? slot.CommandType : slot.ApparentSlotType;
+            var id = slot.CommandId != 0 ? slot.CommandId : slot.ApparentActionId;
+            if (type != wanted || id == 0 || result.Contains(id))
             {
                 continue;
             }
 
-            var isItem = slot.CommandType == RaptureHotbarModule.HotbarSlotType.ChocoboRaceItem;
-            var isAbility = slot.CommandType == RaptureHotbarModule.HotbarSlotType.ChocoboRaceAbility;
-            if (onlyAbility != 0 && (!isAbility || slot.CommandId != onlyAbility))
-            {
-                continue;
-            }
-
-            if (isItem
-                    ? Cfg.ExcludedItems.Contains(slot.CommandId) || (!isChestAhead && !ShouldUseItem(slot.CommandId, racer))
-                    : !isAbility || !Cfg.UseAbilities || Cfg.ExcludedAbilities.Contains(slot.CommandId) || !ShouldUseAbility(slot.CommandId, racer))
-            {
-                continue;
-            }
-
-            if (ActionManager.Instance()->GetActionStatus(isItem ? ActionType.ChocoboRaceItem : ActionType.ChocoboRaceAbility, slot.CommandId) != 0 ||
-                !EzThrottler.Throttle(isItem ? "Saucy.ChocoboRacing.UseItem" : "Saucy.ChocoboRacing.UseAbility", 1000))
-            {
-                continue;
-            }
-
-            fixed (RaptureHotbarModule.HotbarSlot* pointer = &slot)
-            {
-                hotbars->ExecuteSlot(pointer);
-            }
+            result.Add(id);
         }
     }
 
