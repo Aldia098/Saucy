@@ -89,6 +89,12 @@
   <data name="CountWinsOnly" xml:space="preserve">
     <value>只计胜场</value>
   </data>
+  <data name="StopAtRank40" xml:space="preserve">
+    <value>达到 40 级后自动停止</value>
+  </data>
+  <data name="StopAtRank40Help" xml:space="preserve">
+    <value>当前竞赛陆行鸟达到 40 级后关闭陆行鸟竞赛。如果下一场开始前已经达到 40 级，也不会再排队。自动培育到血统 9 时，仍会按该次培育需要的等级比赛。</value>
+  </data>
   <data name="CyclesThroughEnabledGATEsAirForceOneSliceIsRightAndAnyWayThe" xml:space="preserve">
     <value>轮流参加已启用的机遇任务：空军装甲驾驶员、快刀斩魔、喷风中的幸存者。需要 MappingTheRealm。快刀斩魔还需要 Boss Mod 并开启自动移动。喷风中的幸存者需要开启自动移动。</value>
   </data>
@@ -433,6 +439,15 @@
   </data>
   <data name="FinalSprintFromHelp" xml:space="preserve">
     <value>Saucy 会分配耐力让它撑完整场比赛，比赛进行到这里后全力冲刺。</value>
+  </data>
+  <data name="DynamicStaminaManagement" xml:space="preserve">
+    <value>动态体力管理</value>
+  </data>
+  <data name="DynamicStaminaManagementHelp" xml:space="preserve">
+    <value>根据剩余赛程和剩余体力决定加速、滑行或刹车，让陆行鸟尽量在接近终点时把体力用完，避免过早耗尽或留下大量体力。力竭时会滑行并刹车恢复，除非正在超级冲刺、处于不知疲倦，或已进入最终冲刺。体力不被消耗时会持续加速。开启后不再使用“最终冲刺起点”。</value>
+  </data>
+  <data name="FinalSprintFromUnusedWhileDynamicStamina" xml:space="preserve">
+    <value>开启动态体力管理时不使用此项。</value>
   </data>
   <data name="Abilities" xml:space="preserve">
     <value>技能</value>

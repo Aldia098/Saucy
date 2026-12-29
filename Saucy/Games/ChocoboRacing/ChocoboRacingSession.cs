@@ -71,8 +71,29 @@ internal static unsafe class ChocoboRacingSession
 
     private static ChocoboRacingSettings Cfg => C.ChocoboRacing;
 
+    // Breeding and the GATE runner keep their own rank goal. Otherwise Stop at Rank 40 caps a higher goal, or sets 40.
+    internal static int EffectiveRankGoal
+    {
+        get
+        {
+            if (Cfg.StartedByBreedingRun || Cfg.StartedByGateRunner || GoldSaucerGateRunner.Owns(ModuleNames.ChocoboRacing))
+            {
+                return Cfg.RankGoal;
+            }
+
+            if (!Cfg.StopAtRank40)
+            {
+                return Cfg.RankGoal;
+            }
+
+            return Cfg.RankGoal > 0
+                ? Math.Min(Cfg.RankGoal, ChocoboBreedingPlan.RetireRank)
+                : ChocoboBreedingPlan.RetireRank;
+        }
+    }
+
     private static ChocoboRaceRoulette Track =>
-        Cfg.RankGoal > 0 && Cfg.Roulette >= ChocoboRaceRoulette.SagoliiRoadNpc ? ChocoboRaceRoulette.Random : Cfg.Roulette;
+        EffectiveRankGoal > 0 && Cfg.Roulette >= ChocoboRaceRoulette.SagoliiRoadNpc ? ChocoboRaceRoulette.Random : Cfg.Roulette;
 
     public static void SetEnabled(bool on) => SetEnabled(on, 0);
 
@@ -152,6 +173,16 @@ internal static unsafe class ChocoboRacingSession
         TickRewards();
         if (finishPending && !IsInRace && !IsWaitingForReward)
         {
+            if (EffectiveRankGoal > 0 && !CheckRankGoal())
+            {
+                return;
+            }
+
+            if (!IsEnabled)
+            {
+                return;
+            }
+
             Svc.Chat.Print(Loc.Format(ChatStrings.ChocoboRacingFinishedXRacesTurningItOff, racesDone));
             SetEnabled(false);
         }
@@ -321,7 +352,7 @@ internal static unsafe class ChocoboRacingSession
             return;
         }
 
-        if (Cfg.RankGoal > 0 && !CheckRankGoal())
+        if (EffectiveRankGoal > 0 && !CheckRankGoal())
         {
             return;
         }
@@ -359,9 +390,27 @@ internal static unsafe class ChocoboRacingSession
 
     private static bool CheckRankGoal()
     {
-        if (!rankCheckPending)
+        var goal = EffectiveRankGoal;
+        if (goal <= 0)
         {
             return true;
+        }
+
+        if (!rankCheckPending)
+        {
+            if (RaceChocobo.IsLoaded && RaceChocobo.Progress.Rank >= goal)
+            {
+                return StopForRank();
+            }
+
+            if (!RaceChocobo.IsLoaded)
+            {
+                rankCheckPending = true;
+            }
+            else
+            {
+                return true;
+            }
         }
 
         if (rankCheckUntil == 0)
@@ -379,20 +428,34 @@ internal static unsafe class ChocoboRacingSession
             return false;
         }
 
-        if (RaceChocobo.Progress.Rank >= Cfg.RankGoal && IsWaitingForReward)
+        if (RaceChocobo.IsLoaded && RaceChocobo.Progress.Rank >= goal && IsWaitingForReward)
         {
             return false;
         }
 
         rankCheckPending = false;
         rankCheckUntil = 0;
-        if (RaceChocobo.Progress.Rank < Cfg.RankGoal)
+        if (!RaceChocobo.IsLoaded || RaceChocobo.Progress.Rank < goal)
         {
             return true;
         }
 
-        Svc.Chat.Print(Loc.Format(ChatStrings.YourChocoboReachedRankXChocoboRacingIsOffNextY, Cfg.RankGoal,
-            RaceChocobo.Describe(RaceChocobo.GetSteps()[0])));
+        return StopForRank();
+    }
+
+    private static bool StopForRank()
+    {
+        if (Cfg.RankGoal > 0 && RaceChocobo.Progress.Rank >= Cfg.RankGoal)
+        {
+            Svc.Chat.Print(Loc.Format(ChatStrings.YourChocoboReachedRankXChocoboRacingIsOffNextY, Cfg.RankGoal,
+                RaceChocobo.Describe(RaceChocobo.GetSteps()[0])));
+        }
+        else
+        {
+            Svc.Log.Information($"[ChocoboRacing] Stopped at rank {RaceChocobo.Progress.Rank}");
+            Svc.Chat.Print(ChatStrings.ChocoboRacingStoppedAtRank40);
+        }
+
         SetEnabled(false);
         return false;
     }

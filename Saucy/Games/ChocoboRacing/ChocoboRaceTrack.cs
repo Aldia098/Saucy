@@ -32,13 +32,65 @@ internal static class ChocoboRaceTrack
             return false;
         }
 
-        if (npc.NameId is 107 or 405 or 406 or 469)
+        if (npc.NameId is 107 or 405 or 406 or 469 or 1092 or 1093 or 2483)
         {
             return true;
         }
 
-        var name = Svc.Data.GetExcelSheet<BNpcName>()?.GetRowOrDefault(npc.NameId)?.Singular.ToString();
-        return name != null && name.Contains("mandragora", StringComparison.OrdinalIgnoreCase);
+        var name = HazardName(npc);
+        return name.Contains("mandragora", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("蔓德拉", StringComparison.Ordinal);
+    }
+
+    // Peistes, apkallus, goobbues and morbols stand off the track and hit it with a cone, a dive, or a puddle.
+    public static bool IsOffTrackCaster(IGameObject obj)
+    {
+        if (obj is not IBattleNpc npc)
+        {
+            return false;
+        }
+
+        if (npc.NameId is 303 or 305 or 341 or 353 or 354 or 355 or 356 or 237 or 1037 or 1118 or 1119 or
+            1068 or 11560 or 940 or 1091 or 1167 or 1607 or 2500 or 2501 or 11532 or 1993)
+        {
+            return true;
+        }
+
+        var name = HazardName(npc);
+        return ContainsAny(name, "peiste", "apkallu", "goobbue", "morbol", "碧企鹅", "古菩", "魔界花", "毒蜥蜴");
+    }
+
+    public static bool IsMovingHazard(IGameObject obj)
+    {
+        if (obj is not IBattleNpc npc)
+        {
+            return false;
+        }
+
+        if (npc.NameId is 286 or 287 or 288 or 361 or 21 or 405 or 456 or 1018 or 1019 or 1020 or 1028 or 1029 or
+            1045 or 1069 or 1080 or 1086 or 11538 or 11553 or 1962 or 2488)
+        {
+            return true;
+        }
+
+        var name = HazardName(npc);
+        return ContainsAny(name, "cactuar", "sabotender", "bell", "imp", "仙人掌", "钟", "小鬼");
+    }
+
+    private static string HazardName(IBattleNpc npc) =>
+        Svc.Data.GetExcelSheet<BNpcName>()?.GetRowOrDefault(npc.NameId)?.Singular.ToString() ?? npc.Name.ToString();
+
+    private static bool ContainsAny(string name, params string[] parts)
+    {
+        foreach (var part in parts)
+        {
+            if (name.Contains(part, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private const float OutsideSectionPreference = 3f;
@@ -214,7 +266,7 @@ internal static class ChocoboRaceTrack
     }
 
     public static List<(int Index, int Lane, float Gap, float Distance, bool InAir)> GetTargetsAhead(
-        List<List<Vector3>> trackLanes, Vector3 from, IReadOnlyList<Vector3> targets)
+        List<List<Vector3>> trackLanes, Vector3 from, IReadOnlyList<Vector3> targets, float minGap = 0f)
     {
         var result = new List<(int Index, int Lane, float Gap, float Distance, bool InAir)>();
         for (var i = 0; i < targets.Count; i++)
@@ -228,7 +280,7 @@ internal static class ChocoboRaceTrack
 
             var points = trackLanes[lane];
             var gap = DistanceAlongLane(points, target) - DistanceAlongLane(points, from);
-            if (gap > 0f)
+            if (gap > minGap)
             {
                 result.Add((i, lane, gap, Vector3.Distance(from, target), IsAboveLane(points, target)));
             }

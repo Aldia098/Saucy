@@ -53,6 +53,9 @@
   <data name="ChocoboRacingFinishedXRacesTurningItOff" xml:space="preserve">
     <value>[Saucy] Chocobo Racing finished {0} races. Turning it off.</value>
   </data>
+  <data name="ChocoboRacingStoppedAtRank40" xml:space="preserve">
+    <value>[Saucy] Your chocobo reached rank 40. Chocobo Racing is off.</value>
+  </data>
   <data name="ChocoboRacingNowRunsRacesWithRewards" xml:space="preserve">
     <value>[Saucy] Chocobo Racing now runs races with rewards. Your old track gave no EXP or MGP. You can change it back on the Chocobo Racing page.</value>
   </data>

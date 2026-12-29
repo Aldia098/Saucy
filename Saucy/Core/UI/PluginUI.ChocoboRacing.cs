@@ -91,14 +91,22 @@ public partial class PluginUI
             C.Save();
         }
 
+        var stopAtRank40 = RaceCfg.StopAtRank40;
+        if (Widgets.CheckRow(GamesStrings.StopAtRank40, ref stopAtRank40, GamesStrings.StopAtRank40Help))
+        {
+            RaceCfg.StopAtRank40 = stopAtRank40;
+            C.Save();
+        }
+
         if (!ChocoboRacingSession.IsEnabled)
         {
             return;
         }
 
         ImGui.TextDisabled(Loc.T(ChocoboRacingSession.Status));
-        ImGui.TextDisabled(RaceCfg.RankGoal > 0
-            ? Loc.Format(GamesStrings.RaceUntilRankX, RaceCfg.RankGoal)
+        var rankGoal = ChocoboRacingSession.EffectiveRankGoal;
+        ImGui.TextDisabled(rankGoal > 0
+            ? Loc.Format(GamesStrings.RaceUntilRankX, rankGoal)
             : Loc.Format(RaceCfg.WinsOnly ? GamesStrings.WinsLeftThisSessionX : GamesStrings.RacesLeftThisSessionX, ChocoboRacingSession.RemainingRaces));
         if (ChocoboRaceDriver.IsPausedForManualInput)
         {
@@ -179,11 +187,28 @@ public partial class PluginUI
 
     private static void DrawChocoboRacePacing()
     {
-        var finalSprint = RaceCfg.FinalSprintPercent;
-        if (Widgets.NumberRow(GamesStrings.FinalSprintFrom, ref finalSprint, 0, 100, format: "%d%%", help: GamesStrings.FinalSprintFromHelp))
+        var dynamicStamina = RaceCfg.DynamicStaminaManagement;
+        if (Widgets.CheckRow(GamesStrings.DynamicStaminaManagement, ref dynamicStamina, GamesStrings.DynamicStaminaManagementHelp))
         {
-            RaceCfg.FinalSprintPercent = finalSprint;
+            RaceCfg.DynamicStaminaManagement = dynamicStamina;
             C.Save();
+        }
+
+        var finalSprint = RaceCfg.FinalSprintPercent;
+        using (ImRaii.Disabled(RaceCfg.DynamicStaminaManagement))
+        {
+            if (Widgets.NumberRow(GamesStrings.FinalSprintFrom, ref finalSprint, 0, 100, format: "%d%%",
+                    help: GamesStrings.FinalSprintFromHelp,
+                    disabledHelp: RaceCfg.DynamicStaminaManagement ? GamesStrings.FinalSprintFromUnusedWhileDynamicStamina : null))
+            {
+                RaceCfg.FinalSprintPercent = finalSprint;
+                C.Save();
+            }
+        }
+
+        if (RaceCfg.DynamicStaminaManagement)
+        {
+            ImGui.TextDisabled(GamesStrings.FinalSprintFromUnusedWhileDynamicStamina);
         }
     }
 

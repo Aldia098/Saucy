@@ -53,6 +53,9 @@
   <data name="ChocoboRacingFinishedXRacesTurningItOff" xml:space="preserve">
     <value>[Saucy] 陆行鸟竞赛已完成 {0} 场，现已关闭。</value>
   </data>
+  <data name="ChocoboRacingStoppedAtRank40" xml:space="preserve">
+    <value>[Saucy] 你的陆行鸟已达到 40 级，陆行鸟竞赛已自动停止。</value>
+  </data>
   <data name="ChocoboRacingNowRunsRacesWithRewards" xml:space="preserve">
     <value>[Saucy] 陆行鸟竞赛现在会参加有奖励的比赛。之前的赛道不提供经验值和 MGP。你可以在陆行鸟竞赛页面改回来。</value>
   </data>
