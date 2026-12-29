@@ -104,14 +104,14 @@
   <data name="InstallOrUpdateMappingTheRealmToTravelToNPCsFromSaucy" xml:space="preserve">
     <value>[Saucy] 请安装或更新 MappingTheRealm 以便从 Saucy 前往 NPC。</value>
   </data>
-  <data name="KeyboundBrawlerPlayedXMatchesAutoQueueDisabled" xml:space="preserve">
-    <value>[Saucy] Keybound Brawler 已完成 {0} 场对局。自动排队已关闭。</value>
+    <data name="KeyboundBrawlerPlayedXMatchesAutoQueueDisabled" xml:space="preserve">
+    <value>[Saucy] 魔光键影已完成 {0} 场对局。自动排队已关闭。</value>
   </data>
   <data name="MappingTheRealmIsBusyTryAgainInAMoment" xml:space="preserve">
     <value>[Saucy] MappingTheRealm 正忙，请稍后再试。</value>
   </data>
-  <data name="MGCCapReachedKeyboundBrawlerAutoQueueDisabled" xml:space="preserve">
-    <value>[Saucy] MGC 已达上限。Keybound Brawler 自动排队已关闭。</value>
+    <data name="MGCCapReachedKeyboundBrawlerAutoQueueDisabled" xml:space="preserve">
+    <value>[Saucy] MGC 已达上限。魔光键影自动排队已关闭。</value>
   </data>
   <data name="MovingToX" xml:space="preserve">
     <value>[Saucy] 正在前往 {0}…</value>
@@ -207,8 +207,8 @@ Saucy 无法自动前往——请通过任务搜索器进入。</value>
   <data name="TravellingToTheCactpotCashier" xml:space="preserve">
     <value>[Saucy] 正在前往仙人彩奖品兑换员。</value>
   </data>
-  <data name="TravellingToTheKeyboundBrawlerEntryNPC" xml:space="preserve">
-    <value>[Saucy] 正在前往 Keybound Brawler 报名 NPC。</value>
+    <data name="TravellingToTheKeyboundBrawlerEntryNPC" xml:space="preserve">
+    <value>[Saucy] 正在前往魔光键影报名 NPC。</value>
   </data>
   <data name="MahjongFinishedXMatchesTurningItOff" xml:space="preserve">
     <value>[Saucy] 多玛方城战已完成{0}局，正在关闭。</value>

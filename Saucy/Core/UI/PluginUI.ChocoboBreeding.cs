@@ -34,7 +34,7 @@ public unsafe partial class PluginUI
     {
         if (BreedingRun.IsRunning)
         {
-            ImGui.TextWrapped(BreedingRun.Status);
+            ImGui.TextWrapped(Loc.T(BreedingRun.Status));
             if (Widgets.DangerButton($"{GamesStrings.Stop}###SaucyBreedingRunStop"))
             {
                 BreedingRun.Stop();

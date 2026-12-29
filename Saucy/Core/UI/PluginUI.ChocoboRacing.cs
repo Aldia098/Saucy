@@ -55,13 +55,13 @@ public partial class PluginUI
     private static void DrawChocoboRaceDebug()
     {
         var overlay = RaceCfg.ShowSteeringOverlay;
-        if (ImGui.Checkbox("Show steering overlay###SaucyRaceSteeringOverlay", ref overlay))
+        if (ImGui.Checkbox($"{Loc.T("Show steering overlay")}###SaucyRaceSteeringOverlay", ref overlay))
         {
             RaceCfg.ShowSteeringOverlay = overlay;
             C.Save();
         }
 
-        ImGuiComponents.HelpMarker("Draws the lanes ahead, where the steering is heading, where the chocobo would stop if it let go now, and the panel or box it has picked. Only while the debug UI is on.");
+        ImGuiComponents.HelpMarker(Loc.T("Draws the lanes ahead, where the steering is heading, where the chocobo would stop if it let go now, and the panel or box it has picked. Only while the debug UI is on."));
     }
 
     private static string RouletteName(ChocoboRaceRoulette roulette) =>
@@ -124,9 +124,9 @@ public partial class PluginUI
             0 => GamesStrings.Low,
             1 => GamesStrings.Medium,
             2 => GamesStrings.High,
-            3 => "Starlink",
-            4 => "ISS",
-            5 => "Voyager 1",
+            3 => Loc.T("Starlink"),
+            4 => Loc.T("ISS"),
+            5 => Loc.T("Voyager 1"),
             _ => ping.ToString()
         };
         if (Widgets.NumberRow(GamesStrings.LatencyCompensation, ref ping, 0, 5, format: pingLabel, help: GamesStrings.LatencyCompensationHelp))

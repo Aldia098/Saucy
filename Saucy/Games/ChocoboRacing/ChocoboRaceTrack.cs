@@ -24,6 +24,23 @@ internal static class ChocoboRaceTrack
     public static bool IsHazard(IGameObject obj) =>
         obj.ObjectKind == ObjectKind.BattleNpc && obj.BaseId != RacingChocoboDataId;
 
+    // Mandragoras on Tranquil Paths can be jumped. Other race monsters have to be steered around.
+    public static bool CanJumpHazard(IGameObject obj)
+    {
+        if (obj is not IBattleNpc npc)
+        {
+            return false;
+        }
+
+        if (npc.NameId is 107 or 405 or 406 or 469)
+        {
+            return true;
+        }
+
+        var name = Svc.Data.GetExcelSheet<BNpcName>()?.GetRowOrDefault(npc.NameId)?.Singular.ToString();
+        return name != null && name.Contains("mandragora", StringComparison.OrdinalIgnoreCase);
+    }
+
     private const float OutsideSectionPreference = 3f;
 
     private static readonly Dictionary<uint, (Vector2 Point, float Radius)> NoSteerAreas = new()

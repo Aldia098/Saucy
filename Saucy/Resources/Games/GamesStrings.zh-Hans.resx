@@ -398,8 +398,8 @@
   <data name="WalksYouToTheJumboCactpotBroker" xml:space="preserve">
     <value>从任何地方前往仙人彩奖品兑换员处，然后前往仙人彩大型彩票售票员处。</value>
   </data>
-  <data name="WalksYouToTheKeyboundBrawlerEntryNPC" xml:space="preserve">
-    <value>前往 Keybound Brawler 报名 NPC。</value>
+    <data name="WalksYouToTheKeyboundBrawlerEntryNPC" xml:space="preserve">
+    <value>前往魔光键影报名 NPC。</value>
   </data>
   <data name="Weekly4DigitRaffle" xml:space="preserve">
     <value>每周 4 位数字抽奖</value>
@@ -512,17 +512,17 @@
   <data name="RegisterXWithTheRaceChocoboTrainer" xml:space="preserve">
     <value>在陆行鸟广场的竞赛陆行鸟训练师处登记{0}。</value>
   </data>
-  <data name="YourFledglingIsReadyOnX" xml:space="preserve">
-    <value>雏鸟将在 {0}小时{1}分钟后（{2} {3}）准备好，届时到 Bentbranch Meadows 找 Katering 领取。</value>
+    <data name="YourFledglingIsReadyOnX" xml:space="preserve">
+    <value>雏鸟将在 {0}小时{1}分钟后（{2} {3}）准备好，届时到弯枝牧场找凯特瑞领取。</value>
   </data>
-  <data name="CollectYourFledglingFromKatering" xml:space="preserve">
-    <value>到 Bentbranch Meadows 找 Katering 领取雏鸟。</value>
+    <data name="CollectYourFledglingFromKatering" xml:space="preserve">
+    <value>到弯枝牧场找凯特瑞领取雏鸟。</value>
   </data>
   <data name="BuyXFromTheTackAndFeedTraderToBreedWithY" xml:space="preserve">
     <value>在陆行鸟广场的饲料商人处购买{0}，与{1}繁殖。</value>
   </data>
-  <data name="TakeXAndYToKateringForAPedigreeZChocobo" xml:space="preserve">
-    <value>把{0}和{1}带给 Bentbranch Meadows 的 Katering，繁殖血统等级 {2} 的陆行鸟。</value>
+    <data name="TakeXAndYToKateringForAPedigreeZChocobo" xml:space="preserve">
+    <value>把{0}和{1}带给弯枝牧场的凯特瑞，繁殖血统等级 {2} 的陆行鸟。</value>
   </data>
   <data name="TeachXForMoreRaceEXP" xml:space="preserve">
     <value>请竞赛陆行鸟训练师用{0}教它技能，比赛获得的经验值会增加。</value>
@@ -575,11 +575,11 @@
   <data name="DoThisForMeXGil" xml:space="preserve">
     <value>替我完成（{0} 金币）</value>
   </data>
-  <data name="TravellingToKatering" xml:space="preserve">
-    <value>正在前往 Katering 处</value>
+    <data name="TravellingToKatering" xml:space="preserve">
+    <value>正在前往凯特瑞处</value>
   </data>
-  <data name="TalkingToKatering" xml:space="preserve">
-    <value>正在与 Katering 交谈</value>
+    <data name="TalkingToKatering" xml:space="preserve">
+    <value>正在与凯特瑞交谈</value>
   </data>
   <data name="TravellingToTheFeathertrader" xml:space="preserve">
     <value>正在前往陆行鸟商人处</value>
@@ -862,5 +862,104 @@
   </data>
   <data name="UseXAtTheStartHelp" xml:space="preserve">
     <value>关闭时，Saucy 会留到比赛最后 20% 再用。</value>
+  </data>
+  <data name="CashOutAfterRounds" xml:space="preserve">
+    <value>游玩几轮后领奖</value>
+  </data>
+  <data name="DoublesDownUntilThisManyRoundsHaveBeenWonInOneGameThenTakesT" xml:space="preserve">
+    <value>在单场游戏中加倍下注，直到赢得指定轮数后领取奖励。</value>
+  </data>
+  <data name="NoFinerMinerMachineNearbyMoveCloserToTheMachine" xml:space="preserve">
+    <value>附近没有矿脉掘金机台。请靠近机台。</value>
+  </data>
+  <data name="RunsAutomaticallyWhenEnabledAtTheFinerMinerMachine" xml:space="preserve">
+    <value>在矿脉掘金机台旁启用后自动运行。</value>
+  </data>
+  <data name="ThisGameIsHarderThanOutOnALimbSoFailingIsMoreLikelyItRunsUnt" xml:space="preserve">
+    <value>这款游戏比孤树无援更难，因此更容易失败。会一直玩到领奖或失败；在泰坦难度上，失败可能比获胜更常见。</value>
+  </data>
+  <data name="SwingThePickaxe" xml:space="preserve">
+    <value>挥动鹤嘴锄</value>
+  </data>
+  <data name="WalkUpToTheFinerMinerMachineSetHowManyGamesToPlayAndSaucyRun" xml:space="preserve">
+    <value>走到矿脉掘金机台旁，设置要玩的局数，Saucy 会自动完成。</value>
+  </data>
+  <data name="CheckingYourRating" xml:space="preserve">
+    <value>正在确认你的评分</value>
+  </data>
+  <data name="LookingForEntryNPC" xml:space="preserve">
+    <value>正在寻找报名 NPC</value>
+  </data>
+  <data name="QueuedOrEnteringBrawler" xml:space="preserve">
+    <value>已排队或正在进入魔光键影</value>
+  </data>
+  <data name="ConfirmingQueuePrompt" xml:space="preserve">
+    <value>正在确认排队提示</value>
+  </data>
+  <data name="ConfirmingKeyboardWarning" xml:space="preserve">
+    <value>正在确认键盘提示</value>
+  </data>
+  <data name="WaitingForDutyConfirmation" xml:space="preserve">
+    <value>正在等待任务确认</value>
+  </data>
+  <data name="QueueEndedRetrying" xml:space="preserve">
+    <value>排队已结束，正在重试</value>
+  </data>
+  <data name="DutyAcceptedWaitingToEnter" xml:space="preserve">
+    <value>任务已接受，正在等待进入</value>
+  </data>
+  <data name="EntryAcceptedWaitingForQueue" xml:space="preserve">
+    <value>报名已接受，正在等待排队</value>
+  </data>
+  <data name="EntryButtonUnavailable" xml:space="preserve">
+    <value>报名按钮不可用</value>
+  </data>
+  <data name="WaitingForEntryDialogue" xml:space="preserve">
+    <value>正在等待报名对话</value>
+  </data>
+  <data name="WaitingBeforeQueueRetry" xml:space="preserve">
+    <value>等待后重新排队</value>
+  </data>
+  <data name="WaitingBeforeNextBrawlerQueue" xml:space="preserve">
+    <value>等待下一场魔光键影排队</value>
+  </data>
+  <data name="EntryNPCIsNotLoaded" xml:space="preserve">
+    <value>报名 NPC 尚未加载</value>
+  </data>
+  <data name="WaitingUntilPlayerCanInteract" xml:space="preserve">
+    <value>等待角色可以交互</value>
+  </data>
+  <data name="TargetingEntryNPC" xml:space="preserve">
+    <value>正在选中报名 NPC</value>
+  </data>
+  <data name="MovingToEntryNPC" xml:space="preserve">
+    <value>正在前往报名 NPC</value>
+  </data>
+  <data name="MoveCloserToEntryNPCMappingTheRealmUnavailable" xml:space="preserve">
+    <value>请靠近报名 NPC（MappingTheRealm 不可用）</value>
+  </data>
+  <data name="InteractingWithEntryNPC" xml:space="preserve">
+    <value>正在与报名 NPC 交互</value>
+  </data>
+  <data name="ClosingBrawlerResult" xml:space="preserve">
+    <value>正在关闭魔光键影结算</value>
+  </data>
+  <data name="WaitingForResultCloseButton" xml:space="preserve">
+    <value>正在等待结算关闭按钮</value>
+  </data>
+  <data name="Starlink" xml:space="preserve">
+    <value>星链</value>
+  </data>
+  <data name="ISS" xml:space="preserve">
+    <value>国际空间站</value>
+  </data>
+  <data name="Voyager1" xml:space="preserve">
+    <value>旅行者1号</value>
+  </data>
+  <data name="ShowSteeringOverlay" xml:space="preserve">
+    <value>显示转向覆盖层</value>
+  </data>
+  <data name="ShowSteeringOverlayHelp" xml:space="preserve">
+    <value>绘制前方赛道、转向目标、此刻松手后陆行鸟会停在哪里，以及已选中的面板或宝箱。仅在调试界面开启时显示。</value>
   </data>
 </root>
