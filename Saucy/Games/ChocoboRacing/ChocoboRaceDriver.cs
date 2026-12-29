@@ -79,9 +79,12 @@ internal static unsafe class ChocoboRaceDriver
     private const float TapDistance = 0.5f; // yalms the shortest turn moves the chocobo sideways, median from race logs
     private const long BlockedAfterMs = 700;
     private const float BlockedSpeed = 0.3f;
-    private const float PanelHalfWidth = 1.5f; // lanes either side of a panel it can still catch the chocobo
+    private const float PanelHalfWidth = 1.5f; // lanes either side of a purple panel it can still catch the chocobo
+    private const float RedPanelHalfWidth = 3.5f; // one hit was 3.43 lanes away; clean passes cluster at 3.1 to 3.2
     private const float MonsterClearance = 1.8f; // lanes either side of a monster body
-    private const float PanelRadius = 1.45f; // yalms from a panel's centre to its leading edge
+    private const float PanelRadius = 1.45f; // yalms from a panel centre to the old leading edge
+    private const float PanelTriggerRadius = 5.0f; // red and purple hits landed near gap 5, before the centre
+    private const float RedPanelSequenceGap = 45f; // three red panels sit about 20 yalms apart
     private const float JumpOverDistance = 8f; // minimum yalms used only as a floor with the current speed
     private const float JumpClearSeconds = 0.50f; // lead time from the jump command to clearing the leading edge
     private const float ThreatReactLanes = 1.1f; // extra lanes so a panel stays a threat when the curve skews its lateral
@@ -1076,8 +1079,12 @@ internal static unsafe class ChocoboRaceDriver
                 continue;
             }
 
-            var radius = Math.Max(PanelRadius, obj.HitboxRadius);
-            var clearance = Math.Max(PanelHalfWidth, radius / laneWidth + 0.35f);
+            // Red panels hit from about gap 5 and from about 3 lanes away. Purple panels showed the same early gap once.
+            var red = obj.BaseId == 2005040;
+            var radius = Math.Max(PanelTriggerRadius, obj.HitboxRadius);
+            var clearance = red
+                ? RedPanelHalfWidth
+                : Math.Max(PanelHalfWidth, Math.Max(PanelRadius, obj.HitboxRadius) / laneWidth + 0.35f);
             ahead.Add(new(panelGap, panelDistance, false, obj.GameObjectId, true, false, true,
                 Math.Clamp(panelLateral, 0f, last), clearance, radius));
             ChocoboRaceDiag.See(obj, "trap", panelGap, panelLateral, clearance, true);
@@ -1422,7 +1429,8 @@ internal static unsafe class ChocoboRaceDriver
         foreach (var pickup in ahead)
         {
             if (pickup.Bad || pickup.Gap > PickupLookRange || !CanReachPickup(pickup, lateral) ||
-                PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral))
+                PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral) ||
+                RedPanelAfterPickup(ahead, pickup))
             {
                 continue;
             }
@@ -1491,7 +1499,19 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         var currentLane = Math.Clamp((int)MathF.Round(lateral), 0, last);
-        var noClearLane = DodgeLane(ahead, threat, lateral, last) == currentLane;
+        var dodge = DodgeLane(ahead, threat, lateral, last);
+        // A lane clear of the whole red-panel stretch is safer than jumping each panel in turn.
+        if (threat.Clearance >= RedPanelHalfWidth && dodge != currentLane)
+        {
+            var lanesAway = MathF.Abs(dodge - lateral);
+            var need = lanesAway * Math.Max(TrackPerLaneChange, raceSpeed * SecondsPerLaneChange);
+            if (threat.Gap > need + 6f)
+            {
+                return false;
+            }
+        }
+
+        var noClearLane = dodge == currentLane;
         return threat.Jumpable || noClearLane;
     }
 
@@ -1530,8 +1550,37 @@ internal static unsafe class ChocoboRaceDriver
 
     private static bool LaneBlocked(List<RaceTarget> ahead, int lane, float aroundGap)
     {
-        return ahead.Any(t => t.Bad && MathF.Abs(t.Gap - aroundGap) <= HazardClusterGap &&
-                              MathF.Abs(t.Lateral - lane) < t.Clearance);
+        // Red panels in one stretch are about 20 yalms apart, wider than a normal hazard cluster.
+        // A lane has to be clear of every red panel in that stretch, or the landing runs into the next one.
+        return ahead.Any(t => t.Bad && MathF.Abs(t.Lateral - lane) < t.Clearance &&
+                              MathF.Abs(t.Gap - aroundGap) <= (t.Clearance >= RedPanelHalfWidth ? RedPanelSequenceGap : HazardClusterGap));
+    }
+
+    // Taking a coffer is not worth it when the red panels just behind it arrive before the chocobo can leave their lane.
+    private static bool RedPanelAfterPickup(List<RaceTarget> ahead, RaceTarget pickup)
+    {
+        foreach (var panel in ahead)
+        {
+            if (!panel.Bad || panel.Clearance < RedPanelHalfWidth || panel.Gap <= pickup.Gap || panel.Gap > pickup.Gap + RedPanelSequenceGap)
+            {
+                continue;
+            }
+
+            if (MathF.Abs(panel.Lateral - pickup.Lateral) >= panel.Clearance)
+            {
+                continue;
+            }
+
+            var gapAfter = panel.Gap - pickup.Gap;
+            var lanesAway = RedPanelHalfWidth - MathF.Abs(panel.Lateral - pickup.Lateral) + 0.4f;
+            var need = Math.Max(TrackPerLaneChange, raceSpeed * SecondsPerLaneChange) * Math.Max(1f, lanesAway);
+            if (gapAfter < need + 8f)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private readonly record struct RaceTarget(
@@ -1609,13 +1658,27 @@ internal static unsafe class ChocoboRaceDriver
             {
                 // Jump from the leading edge, not the centre. A panel and a monster reach the chocobo at different gaps.
                 var impact = threat.Gap - threat.Radius;
-                var lead = JumpLead(JumpOverDistance);
-                var fired = JumpNow(impact, JumpOverDistance);
+                // A panel trigger starts near gap 5. The old jump at gap 7 began only about 0.2 s before that.
+                // Starting about half a second before gap 5 leaves the chocobo airborne when the trigger begins.
+                var panel = threat.Radius >= PanelTriggerRadius;
+                var lead = panel ? Math.Max(4.0f, JumpSpeed() * 0.55f) : JumpLead(JumpOverDistance);
+                var fired = panel ? JumpNowLead(impact, lead) : JumpNow(impact, JumpOverDistance);
                 ChocoboRaceDiag.Jump(threat.Id, threat.Gap, impact, lead, fired, JumpWhy(impact, lead, fired, "lead"));
             }
 
             return;
         }
+    }
+
+    private static bool JumpNowLead(float impactGap, float lead)
+    {
+        if (impactGap < lead && impactGap > -1.1f && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 480))
+        {
+            jumpUntil = Environment.TickCount64 + JumpHoldMs;
+            return true;
+        }
+
+        return false;
     }
 
     private static bool JumpNow(float impactGap, float minimum)
