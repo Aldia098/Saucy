@@ -111,6 +111,11 @@ internal static unsafe class ChocoboRaceDriver
     private static bool driveBindsReady;
     private static bool loggedBindFallback;
     private static long jumpUntil;
+    private static bool lastJumpWasHazard;
+    private static bool pendingPanelJump;
+    private static ulong pathBlockCoffer;
+    private static long pathBlockSince;
+    private static ulong resumeCoffer;
     private static bool fallbackJumpSent;
     private static long lastDriveAt;
     private static bool sprinting;
@@ -915,6 +920,7 @@ internal static unsafe class ChocoboRaceDriver
         committed = false;
         var last = lanes.Count - 1;
         var ahead = AheadObjects(lanes, last);
+        pendingPanelJump = PanelJumpNeeded(ahead, lateral);
 
         if (commitment is { } kept)
         {
@@ -960,12 +966,36 @@ internal static unsafe class ChocoboRaceDriver
                 // A farther monster beside the chocobo used to drop the coffer even when the path to it was the other way.
                 var trapOnPath = PathBlocked(ahead, Math.Max(keptTarget.Gap, 0.1f), lateral, keptTarget.Lateral) ||
                                  ahead.Any(t => t.Bad && t.Gap > -1f && t.Gap <= CloseHazardGap && OverlapsPath(t, lateral));
+                if (trapOnPath && stillClose && FarMovingBlockOnly(ahead, keptTarget, lateral))
+                {
+                    if (pathBlockCoffer != keptTarget.Id)
+                    {
+                        pathBlockCoffer = keptTarget.Id;
+                        pathBlockSince = Environment.TickCount64;
+                    }
+
+                    // A moving mob far ahead can cross the line for one frame. Keep the coffer unless the block lasts.
+                    if (Environment.TickCount64 - pathBlockSince < 300)
+                    {
+                        trapOnPath = false;
+                    }
+                }
+                else if (!trapOnPath)
+                {
+                    pathBlockCoffer = 0;
+                }
+
                 if (stillClose && !trapOnPath)
                 {
                     committed = true;
-                    Jump(keptTarget.InAir, keptTarget.Gap - keptTarget.Radius);
+                    Jump(keptTarget.InAir, keptTarget.Gap);
                     ChocoboRaceDiag.Act("coffer", keptTarget.Id, keptTarget.Gap, keptTarget.Lateral, -1, "keep");
                     return keptTarget.Lateral;
+                }
+
+                if (trapOnPath)
+                {
+                    resumeCoffer = keptTarget.Id;
                 }
 
                 ChocoboRaceDiag.Act("drop", keptTarget.Id, keptTarget.Gap, keptTarget.Lateral, -1, trapOnPath ? "trap-on-path" : "passed");
@@ -1199,7 +1229,7 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         var jumpable = ChocoboRaceTrack.CanJumpHazard(obj);
-        ahead.Add(new(gap, distance, false, obj.GameObjectId, true, true, jumpable, Math.Clamp(lateral, 0f, last), clearance, radius));
+        ahead.Add(new(gap, distance, false, obj.GameObjectId, true, true, jumpable, Math.Clamp(lateral, 0f, last), clearance, radius, Math.Clamp(predicted, 0f, last)));
         if (!caster)
         {
             ChocoboRaceDiag.See(obj, "mob", gap, lateral, clearance, jumpable);
@@ -1458,26 +1488,51 @@ internal static unsafe class ChocoboRaceDriver
     private static bool TryChoosePickup(List<RaceTarget> ahead, float lateral, out float pickupLateral)
     {
         pickupLateral = lateral;
+        if (resumeCoffer != 0)
+        {
+            var resume = ahead.FindIndex(t => t.Id == resumeCoffer);
+            if (resume < 0 || ahead[resume].Gap < -1f)
+            {
+                resumeCoffer = 0;
+            }
+            else if (TryTakePickup(ahead, ahead[resume], lateral, out pickupLateral))
+            {
+                resumeCoffer = 0;
+                return true;
+            }
+        }
+
         foreach (var pickup in ahead)
         {
-            if (pickup.Bad || pickup.Gap > PickupLookRange || !CanReachPickup(pickup, lateral) ||
-                PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral) ||
-                RedPanelAfterPickup(ahead, pickup) ||
-                SkipLearnedCoffer(pickup))
+            if (!TryTakePickup(ahead, pickup, lateral, out pickupLateral))
             {
                 continue;
             }
 
-            commitment = (pickup.Id, false, -1);
-            ChocoboRaceCofferTrial.NoteChosen(pickup.Id);
-            Jump(pickup.InAir, pickup.Gap - pickup.Radius);
-            ChocoboRaceDiag.CofferDecision(pickup.Id, pickup.InAir);
-            ChocoboRaceDiag.Act("coffer", pickup.Id, pickup.Gap, pickup.Lateral, -1, "chosen");
-            pickupLateral = pickup.Lateral;
             return true;
         }
 
         return false;
+    }
+
+    private static bool TryTakePickup(List<RaceTarget> ahead, RaceTarget pickup, float lateral, out float pickupLateral)
+    {
+        pickupLateral = lateral;
+        if (pickup.Bad || pickup.Gap > PickupLookRange || !CanReachPickup(pickup, lateral) ||
+            PathBlocked(ahead, pickup.Gap, lateral, pickup.Lateral) ||
+            RedPanelAfterPickup(ahead, pickup) ||
+            SkipLearnedCoffer(pickup))
+        {
+            return false;
+        }
+
+        commitment = (pickup.Id, false, -1);
+        ChocoboRaceCofferTrial.NoteChosen(pickup.Id);
+        Jump(pickup.InAir, pickup.Gap);
+        ChocoboRaceDiag.CofferDecision(pickup.Id, pickup.InAir);
+        ChocoboRaceDiag.Act("coffer", pickup.Id, pickup.Gap, pickup.Lateral, -1, "chosen");
+        pickupLateral = pickup.Lateral;
+        return true;
     }
 
     private static bool OverlapsPath(RaceTarget threat, float lateral) =>
@@ -1547,7 +1602,73 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         var noClearLane = dodge == currentLane;
+        // Two red panels about 8 yalms apart cannot both be jumped if the second jump is still throttled.
+        // Stay in a lane that is clear of both when that lane can be reached before the first trigger.
+        if (threat.Clearance >= RedPanelHalfWidth && CloseRedPair(ahead, threat) && dodge != currentLane)
+        {
+            var lanesAway = MathF.Abs(dodge - lateral);
+            var need = lanesAway * Math.Max(TrackPerLaneChange, raceSpeed * SecondsPerLaneChange);
+            if (threat.Gap > need + 5f)
+            {
+                return false;
+            }
+        }
+
         return threat.Jumpable || noClearLane;
+    }
+
+    private static bool CloseRedPair(List<RaceTarget> ahead, RaceTarget threat) =>
+        ahead.Any(t => t.Bad && t.Id != threat.Id && t.Clearance >= RedPanelHalfWidth && MathF.Abs(t.Gap - threat.Gap) <= 12f);
+
+    private static bool PanelJumpNeeded(List<RaceTarget> ahead, float lateral)
+    {
+        foreach (var threat in ahead)
+        {
+            if (!threat.Bad || threat.Radius < PanelTriggerRadius || !OverlapsPath(threat, lateral))
+            {
+                continue;
+            }
+
+            var impact = threat.Gap - threat.Radius;
+            var lead = Math.Max(4.0f, JumpSpeed() * 0.55f);
+            if (impact < lead + 1.5f && impact > -1.1f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool FarMovingBlockOnly(List<RaceTarget> ahead, RaceTarget coffer, float lateral)
+    {
+        var lo = MathF.Min(lateral, coffer.Lateral);
+        var hi = MathF.Max(lateral, coffer.Lateral);
+        var sawFarMover = false;
+        foreach (var threat in ahead)
+        {
+            if (!threat.Bad || threat.Gap >= coffer.Gap || threat.Gap <= -1f)
+            {
+                continue;
+            }
+
+            var lat = threat.Moves && threat.Gap > 18f ? threat.PredictedLateral : threat.Lateral;
+            var between = lat > lo + 0.2f && lat < hi - 0.2f;
+            var overlaps = MathF.Abs(lat - coffer.Lateral) < threat.Clearance;
+            if (!between && !(overlaps && coffer.Gap - threat.Gap <= 5f))
+            {
+                continue;
+            }
+
+            if (!threat.Moves || threat.Gap <= 18f)
+            {
+                return false;
+            }
+
+            sawFarMover = true;
+        }
+
+        return sawFarMover;
     }
 
     private static bool HazardInLane(List<List<Vector3>> lanes, int lane)
@@ -1569,8 +1690,10 @@ internal static unsafe class ChocoboRaceDriver
                 return false;
             }
 
-            var between = t.Lateral > lo + 0.2f && t.Lateral < hi - 0.2f;
-            var overlapsDestination = MathF.Abs(t.Lateral - to) < t.Clearance;
+            // A moving mob still far away is judged by where it will be when we reach it, not where it is now.
+            var lat = t.Moves && t.Gap > 18f ? t.PredictedLateral : t.Lateral;
+            var between = lat > lo + 0.2f && lat < hi - 0.2f;
+            var overlapsDestination = MathF.Abs(lat - to) < t.Clearance;
             // A monster between the chocobo and the coffer is a real crossing and still blocks.
             if (between)
             {
@@ -1619,7 +1742,10 @@ internal static unsafe class ChocoboRaceDriver
     }
 
     private readonly record struct RaceTarget(
-        float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral, float Clearance, float Radius);
+        float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral, float Clearance, float Radius, float PredictedLateral = -1f)
+    {
+        public float PredictedLateral { get; } = PredictedLateral < 0f ? Lateral : PredictedLateral;
+    }
 
     // The inside lane of the corners coming up, or -1 on a straight. It changes only when another lane is clearly
     // shorter, so it does not flick between lanes that are about as long.
@@ -1675,10 +1801,12 @@ internal static unsafe class ChocoboRaceDriver
     private static bool SkipLearnedCoffer(RaceTarget pickup) =>
         ChocoboRaceCofferTrial.ShouldSkipLive(Cfg.LearnRaceChoices, pickup.Id);
 
-    private static bool LiveCofferGap(ulong id, out float gap)
+    private static float CofferFireGap(ulong id)
     {
-        gap = ChocoboRaceCofferTrial.LiveCofferJumpGap(Cfg.LearnRaceChoices, id, 8.2f);
-        return true;
+        var seconds = ChocoboRaceCofferTrial.LiveCofferTakeoffSeconds(Cfg.LearnRaceChoices, id);
+        var pingSeconds = Math.Max(0, Cfg.PingCorrection) * 0.05f;
+        // The coffer is taken only if the bird is already up when the gap reaches about 5.
+        return 5f + JumpSpeed() * (seconds + pingSeconds);
     }
 
     private static bool LivePanelLead(ulong id, float fallback, out float lead)
@@ -1687,28 +1815,72 @@ internal static unsafe class ChocoboRaceDriver
         return true;
     }
 
-    private static void Jump(bool inAir, float impactGap)
+    private static void Jump(bool inAir, float cofferGap)
     {
-        if (inAir)
+        if (!inAir)
         {
-            // A flying coffer missed when the jump started at impact 4.8. The coffer that was collected
-            // started at 5.6, so the lead floor is raised to match that jump.
-            var minimum = 8.2f;
-            if (commitment is { } chosen && LiveCofferGap(chosen.Id, out var learnedGap))
-            {
-                minimum = learnedGap;
-            }
-
-            var lead = JumpLead(minimum);
-            var fired = JumpNow(impactGap, minimum);
-            if (fired)
-            {
-                ChocoboRaceDiag.NoteCofferJump(commitment?.Id ?? 0);
-                ChocoboRaceCofferTrial.NoteCofferJump(commitment?.Id ?? 0, impactGap);
-            }
-
-            ChocoboRaceDiag.Jump(commitment?.Id ?? 0, impactGap, impactGap, lead, fired, JumpWhy(impactGap, lead, fired, "coffer"));
+            return;
         }
+
+        var id = commitment?.Id ?? 0;
+        // JumpHoldMs only keeps the key down after takeoff. The old fire point was the 8.2 lead floor,
+        // about gap 5.7, which left the bird still rising when the coffer trigger began near gap 5.
+        var lead = CofferFireGap(id);
+        var fired = false;
+        var why = "early";
+        if (cofferGap < lead && cofferGap > -1.1f)
+        {
+            if (PanelJumpDue())
+            {
+                why = "panel-first";
+                ChocoboRaceCofferTrial.NoteCofferJumpSuppressed(id);
+            }
+            else if (!EzThrottler.Check("Saucy.ChocoboRacing.Jump"))
+            {
+                why = "throttle";
+                ChocoboRaceCofferTrial.NoteCofferJumpSuppressed(id);
+            }
+            else if (Environment.TickCount64 < jumpUntil)
+            {
+                why = "in-air";
+                ChocoboRaceCofferTrial.NoteCofferJumpSuppressed(id);
+            }
+            else
+            {
+                fired = JumpNowCoffer(cofferGap, lead);
+                why = fired ? "coffer" : "throttle";
+                if (!fired)
+                {
+                    ChocoboRaceCofferTrial.NoteCofferJumpSuppressed(id);
+                }
+            }
+        }
+
+        if (fired)
+        {
+            ChocoboRaceDiag.NoteCofferJump(id);
+            ChocoboRaceCofferTrial.NoteCofferJump(id, cofferGap, ChocoboRaceCofferTrial.LiveCofferTakeoffBucket(Cfg.LearnRaceChoices, id));
+        }
+
+        ChocoboRaceDiag.Jump(id, cofferGap, cofferGap, lead, fired, fired ? "coffer" : why);
+    }
+
+    private static bool JumpNowCoffer(float cofferGap, float lead)
+    {
+        if (cofferGap < lead && cofferGap > -1.1f && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 480))
+        {
+            jumpUntil = Environment.TickCount64 + JumpHoldMs;
+            lastJumpWasHazard = false;
+            return true;
+        }
+
+        return false;
+    }
+
+    // A red or purple panel that is about to need a jump keeps the jump. A coffer jump must not spend it.
+    private static bool PanelJumpDue()
+    {
+        return pendingPanelJump;
     }
 
     private static void JumpHazardsWithoutSteering(List<List<Vector3>> lanes)
@@ -1719,7 +1891,9 @@ internal static unsafe class ChocoboRaceDriver
             lateral = Math.Max(0, CurrentLane);
         }
 
-        JumpOverThreat(AheadObjects(lanes, last), lateral, last);
+        var ahead = AheadObjects(lanes, last);
+        pendingPanelJump = PanelJumpNeeded(ahead, lateral);
+        JumpOverThreat(ahead, lateral, last);
     }
 
     // Ground panels can be jumped. Mandragoras can too. A wall of panels with no free lane is jumped even when
@@ -1764,20 +1938,27 @@ internal static unsafe class ChocoboRaceDriver
 
     private static bool JumpNowLead(float impactGap, float lead)
     {
-        if (impactGap < lead && impactGap > -1.1f && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 480))
+        if (impactGap < lead && impactGap > -1.1f && (EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 480) || PanelThrottleOpen(impactGap)))
         {
             jumpUntil = Environment.TickCount64 + JumpHoldMs;
+            lastJumpWasHazard = true;
             return true;
         }
 
         return false;
     }
 
+    // A second red panel about 8 yalms behind the first can arrive while the 480 ms throttle is still held.
+    // Let that panel jump through once the first jump has had time to start, otherwise it fires after gap 5.
+    private static bool PanelThrottleOpen(float impactGap) =>
+        lastJumpWasHazard && impactGap > -1.1f && Environment.TickCount64 >= jumpUntil;
+
     private static bool JumpNow(float impactGap, float minimum)
     {
         if (impactGap < JumpLead(minimum) && impactGap > -1.1f && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 480))
         {
             jumpUntil = Environment.TickCount64 + JumpHoldMs;
+            lastJumpWasHazard = true;
             return true;
         }
 
