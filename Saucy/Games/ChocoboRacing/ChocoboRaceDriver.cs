@@ -1059,10 +1059,17 @@ internal static unsafe class ChocoboRaceDriver
                 continue;
             }
 
-            var inAir = flying && obj.Position.Y > Player.Position.Y + 1.2f;
+            // Jump only when the coffer is above the track under it. The chocobo's height changes on the
+            // slope behind the coffer. If the track height cannot be read, the coffer is not jumped.
+            var trackY = 0f;
+            var trackKnown = flying && ChocoboRaceTrack.TryGetSurfaceY(lanes, obj.Position, out trackY);
+
+            var aboveTrack = trackKnown ? obj.Position.Y - trackY : float.NaN;
+            var inAir = flying && trackKnown && aboveTrack > 1.2f;
             ahead.Add(new(gap, distance, inAir, obj.GameObjectId, false, false, false, lateral, PanelHalfWidth,
                 Math.Max(1.1f, obj.HitboxRadius)));
-            ChocoboRaceDiag.See(obj, flying ? "coffer" : "panel", gap, lateral, PanelHalfWidth, inAir);
+            ChocoboRaceDiag.See(obj, flying ? "coffer" : "panel", gap, lateral, PanelHalfWidth, inAir,
+                flying ? new ChocoboRaceDiag.CofferHeight(obj.Position.Y, trackY, Player.Position.Y, aboveTrack, trackKnown) : null);
         }
     }
 

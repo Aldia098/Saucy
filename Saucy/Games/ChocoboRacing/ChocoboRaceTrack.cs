@@ -208,6 +208,32 @@ internal static class ChocoboRaceTrack
         return lengths;
     }
 
+    // Track surface under a point, blended across the lanes at that point's lateral position.
+    public static bool TryGetSurfaceY(List<List<Vector3>> trackLanes, Vector3 position, out float y)
+    {
+        y = 0f;
+        if (trackLanes.Count == 0)
+        {
+            return false;
+        }
+
+        if (trackLanes.Count == 1 || !TryGetLateral(trackLanes, position, out var lateral))
+        {
+            var lane = GetClosestLaneIndex(trackLanes, position, out _);
+            if (lane < 0)
+            {
+                return false;
+            }
+
+            y = Project(trackLanes[lane], position, float.MinValue).Point.Y;
+            return true;
+        }
+
+        lateral = Math.Clamp(lateral, 0f, trackLanes.Count - 1);
+        y = GetPointAhead(trackLanes, position, lateral, 0f).Y;
+        return true;
+    }
+
     public static Vector3 GetPointAhead(List<List<Vector3>> trackLanes, Vector3 position, float lateral, float ahead)
     {
         var first = GetPointAlong(trackLanes[0], Project(trackLanes[0], position, float.MinValue).Along + ahead);

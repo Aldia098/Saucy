@@ -43,7 +43,9 @@ internal static unsafe class ChocoboRaceDiag
     private static long lastStaminaSampleAt;
     private const uint SuperSprintFlag = 1u << 23;
 
-    private readonly record struct TrackedPickup(string Kind, uint DataId, float Gap, float Lateral, bool Done, int Stamp);
+    internal readonly record struct CofferHeight(float ObjectY, float TrackY, float ChocoboY, float AboveTrack, bool TrackKnown);
+
+    private readonly record struct TrackedPickup(string Kind, uint DataId, float Gap, float Lateral, bool Done, int Stamp, CofferHeight? Height);
     private readonly record struct TrackedPanel(uint DataId, float Gap, float Lateral, bool Passed);
 
     public static void Begin()
@@ -107,7 +109,7 @@ internal static unsafe class ChocoboRaceDiag
         lastReason = Token(reason);
     }
 
-    public static void See(IGameObject obj, string kind, float gap, float lateral, float clearance, bool jumpable)
+    public static void See(IGameObject obj, string kind, float gap, float lateral, float clearance, bool jumpable, CofferHeight? height = null)
     {
         if (!open)
         {
@@ -136,7 +138,8 @@ internal static unsafe class ChocoboRaceDiag
                 Write($"pick kind=panel id={obj.BaseId} oid={obj.GameObjectId:X} gap={gap:F2} held=0 lane={lastLane} our={lastLateral:F2}");
             }
 
-            Pickups[obj.GameObjectId] = new TrackedPickup(kind, obj.BaseId, gap, lateral, done, stamp);
+            var previousHeight = Pickups.TryGetValue(obj.GameObjectId, out var existing) ? existing.Height : null;
+            Pickups[obj.GameObjectId] = new TrackedPickup(kind, obj.BaseId, gap, lateral, done, stamp, height ?? previousHeight);
         }
         else
         {
@@ -149,7 +152,7 @@ internal static unsafe class ChocoboRaceDiag
         }
 
         var nameId = obj is IBattleNpc npc ? npc.NameId : 0;
-        Write($"see kind={kind} id={obj.BaseId} name={nameId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} clear={clearance:F2} jump={(jumpable ? 1 : 0)} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
+        Write($"see kind={kind} id={obj.BaseId} name={nameId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} clear={clearance:F2} jump={(jumpable ? 1 : 0)} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}{HeightText(obj.GameObjectId, height, fired: false)}");
     }
 
     public static void Use(string kind, uint id, float stamina)
@@ -286,7 +289,7 @@ internal static unsafe class ChocoboRaceDiag
 
             Pickups[oid] = pickup with { Done = true };
             var why = held != 0 ? "holding" : pickup.Gap > -1.2f ? "gone" : "passed";
-            Write($"miss kind={pickup.Kind} id={pickup.DataId} oid={oid:X} gap={pickup.Gap:F2} lat={pickup.Lateral:F2} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} why={why}");
+            Write($"miss kind={pickup.Kind} id={pickup.DataId} oid={oid:X} gap={pickup.Gap:F2} lat={pickup.Lateral:F2} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} why={why}{HeightText(oid, pickup.Height, FiredJumps.Contains(oid))}");
             Flush();
         }
 
@@ -362,8 +365,21 @@ internal static unsafe class ChocoboRaceDiag
         if (best != 0 && Pickups.TryGetValue(best, out var picked))
         {
             Pickups[best] = picked with { Done = true };
-            Write($"pick kind={picked.Kind} id={picked.DataId} oid={best:X} gap={picked.Gap:F2} held={held} lane={lastLane} our={lastLateral:F2}");
+            Write($"pick kind={picked.Kind} id={picked.DataId} oid={best:X} gap={picked.Gap:F2} held={held} lane={lastLane} our={lastLateral:F2}{HeightText(best, picked.Height, FiredJumps.Contains(best))}");
         }
+    }
+
+    private static string HeightText(ulong oid, CofferHeight? height, bool fired)
+    {
+        if (height is not { } h)
+        {
+            return "";
+        }
+
+        var track = h.TrackKnown ? h.TrackY.ToString("F2", CultureInfo.InvariantCulture) : "none";
+        var dy = h.TrackKnown ? h.AboveTrack.ToString("F2", CultureInfo.InvariantCulture) : "none";
+        var vs = (h.ObjectY - h.ChocoboY).ToString("F2", CultureInfo.InvariantCulture);
+        return $" y={h.ObjectY.ToString("F2", CultureInfo.InvariantCulture)} track={track} oury={h.ChocoboY.ToString("F2", CultureInfo.InvariantCulture)} dy={dy} vs={vs} jumpfired={(fired || FiredJumps.Contains(oid) ? 1 : 0)}";
     }
 
     private static string StatusNames(uint added, float staminaDrop)
