@@ -21,6 +21,7 @@ internal static unsafe class ChocoboRaceDiag
 
     private static readonly HashSet<ulong> Seen = [];
     private static readonly Dictionary<ulong, TrackedPickup> Pickups = [];
+    private static readonly Dictionary<ulong, TrackedPanel> Panels = [];
     private static readonly StringBuilder Pending = new();
     private static string? path;
     private static int lines;
@@ -43,6 +44,7 @@ internal static unsafe class ChocoboRaceDiag
     private const uint SuperSprintFlag = 1u << 23;
 
     private readonly record struct TrackedPickup(string Kind, uint DataId, float Gap, float Lateral, bool Done, int Stamp);
+    private readonly record struct TrackedPanel(uint DataId, float Gap, float Lateral, bool Passed);
 
     public static void Begin()
     {
@@ -64,6 +66,7 @@ internal static unsafe class ChocoboRaceDiag
         lastStaminaSampleAt = 0;
         Seen.Clear();
         Pickups.Clear();
+        Panels.Clear();
         Pending.Clear();
         try
         {
@@ -93,6 +96,7 @@ internal static unsafe class ChocoboRaceDiag
         path = null;
         Seen.Clear();
         Pickups.Clear();
+        Panels.Clear();
     }
 
     public static void NotePose(float lateral, int lane, float speed, string reason)
@@ -108,6 +112,18 @@ internal static unsafe class ChocoboRaceDiag
         if (!open)
         {
             return;
+        }
+
+        if (kind == "trap")
+        {
+            var passed = Panels.TryGetValue(obj.GameObjectId, out var previous) && previous.Passed;
+            if (!passed && gap <= 0.4f)
+            {
+                passed = true;
+                Write($"pass kind=trap id={obj.BaseId} oid={obj.GameObjectId:X} gap={gap:F2} lat={lateral:F2} our={lastLateral:F2} dist={MathF.Abs(lateral - lastLateral):F2} spd={lastSpeed:F1}");
+            }
+
+            Panels[obj.GameObjectId] = new TrackedPanel(obj.BaseId, gap, lateral, passed);
         }
 
         if (kind is "coffer" or "panel")
@@ -225,6 +241,7 @@ internal static unsafe class ChocoboRaceDiag
             else if (harmful != 0 || staminaDrop >= 8f)
             {
                 Write($"hit add={added:X} flags={flags:X} names={StatusNames(added, staminaDrop)} stamina={stamina:F1} drop={staminaDrop:F1} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} near={lastNear} why={lastReason}");
+                WritePanelDistances("hit");
                 Flush();
             }
             else if (buffs != 0)
@@ -289,6 +306,19 @@ internal static unsafe class ChocoboRaceDiag
         if (lines > 0 && lines % FlushEvery == 0)
         {
             Flush();
+        }
+    }
+
+    private static void WritePanelDistances(string why)
+    {
+        foreach (var (oid, panel) in Panels)
+        {
+            if (panel.Gap < -2f || panel.Gap > 12f)
+            {
+                continue;
+            }
+
+            Write($"panel why={why} id={panel.DataId} oid={oid:X} gap={panel.Gap:F2} lat={panel.Lateral:F2} our={lastLateral:F2} dist={MathF.Abs(panel.Lateral - lastLateral):F2}");
         }
     }
 
