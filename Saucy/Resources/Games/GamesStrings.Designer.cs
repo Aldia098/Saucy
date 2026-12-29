@@ -333,6 +333,12 @@ namespace Saucy.Resources.Games {
             }
         }
 
+        internal static string RaceCountUnusedWhileStopAtRank40 {
+            get {
+                return ResourceManager.GetString("RaceCountUnusedWhileStopAtRank40", resourceCulture);
+            }
+        }
+
         internal static string CoveringPermissionsToCompare {
             get {
                 return ResourceManager.GetString("CoveringPermissionsToCompare", resourceCulture);

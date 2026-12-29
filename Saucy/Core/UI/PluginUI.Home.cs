@@ -373,7 +373,7 @@ public partial class PluginUI
                 TriadRunSession.NumberOfTimes, TriadRunSession.SessionInitialPlayCount),
             NavItem.KeyboundBrawler when C.KeyboundBrawlerPlayXTimes => Left(
                 TriadStrings.MatchesLeftThisSessionX, KeyboundBrawlerAutomation.RemainingMatches, C.KeyboundBrawlerMatchCount),
-            NavItem.ChocoboRacing when C.ChocoboRacing.RankGoal == 0 => Left(
+            NavItem.ChocoboRacing when C.ChocoboRacing.RankGoal == 0 && !C.ChocoboRacing.StopAtRank40 => Left(
                 C.ChocoboRacing.WinsOnly ? GamesStrings.WinsLeftThisSessionX : GamesStrings.RacesLeftThisSessionX,
                 ChocoboRacingSession.RemainingRaces, C.ChocoboRacing.RaceCount),
             NavItem.Mahjong when MahjongCfg.StopByTime => Left(

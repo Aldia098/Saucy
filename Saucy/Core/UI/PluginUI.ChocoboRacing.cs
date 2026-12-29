@@ -83,19 +83,28 @@ public partial class PluginUI
             }
         });
 
-        DrawRaceCount();
-        var winsOnly = RaceCfg.WinsOnly;
-        if (Widgets.CheckRow(GamesStrings.CountWinsOnly, ref winsOnly))
+        var stopAtRank40 = RaceCfg.StopAtRank40;
+        var raceLimitHelp = stopAtRank40 ? GamesStrings.RaceCountUnusedWhileStopAtRank40 : null;
+        using (ImRaii.Disabled(stopAtRank40))
         {
-            RaceCfg.WinsOnly = winsOnly;
-            C.Save();
+            DrawRaceCount(raceLimitHelp);
+            var winsOnly = RaceCfg.WinsOnly;
+            if (Widgets.CheckRow(GamesStrings.CountWinsOnly, ref winsOnly, disabledHelp: raceLimitHelp))
+            {
+                RaceCfg.WinsOnly = winsOnly;
+                C.Save();
+            }
         }
 
-        var stopAtRank40 = RaceCfg.StopAtRank40;
         if (Widgets.CheckRow(GamesStrings.StopAtRank40, ref stopAtRank40, GamesStrings.StopAtRank40Help))
         {
             RaceCfg.StopAtRank40 = stopAtRank40;
             C.Save();
+        }
+
+        if (RaceCfg.StopAtRank40)
+        {
+            ImGui.TextDisabled(GamesStrings.RaceCountUnusedWhileStopAtRank40);
         }
 
         if (!ChocoboRacingSession.IsEnabled)
@@ -114,10 +123,10 @@ public partial class PluginUI
         }
     }
 
-    private static void DrawRaceCount()
+    private static void DrawRaceCount(string? disabledHelp = null)
     {
         var count = Math.Max(1, RaceCfg.RaceCount);
-        if (Widgets.NumberRow(GamesStrings.RacesToRun, ref count, 1, GoldSaucerRunSettingsUi.MaxCount))
+        if (Widgets.NumberRow(GamesStrings.RacesToRun, ref count, 1, GoldSaucerRunSettingsUi.MaxCount, disabledHelp: disabledHelp))
         {
             RaceCfg.RaceCount = count;
             C.Save();

@@ -75,8 +75,10 @@ internal static unsafe class ChocoboRaceDriver
     private const float BlockedSpeed = 0.3f;
     private const float PanelHalfWidth = 1.5f; // lanes either side of a panel it can still catch the chocobo
     private const float MonsterClearance = 1.8f; // lanes either side of a monster body
-    private const float JumpOverDistance = 8f; // minimum yalms; faster chocobos jump earlier than this
-    private const float JumpClearSeconds = 0.62f; // lead time so the jump clears the hazard, including its back edge
+    private const float PanelRadius = 1.45f; // yalms from a panel's centre to its leading edge
+    private const float JumpOverDistance = 8f; // minimum yalms used only as a floor with the current speed
+    private const float JumpClearSeconds = 0.50f; // lead time from the jump command to clearing the leading edge
+    private const float ThreatReactLanes = 1.1f; // extra lanes so a panel stays a threat when the curve skews its lateral
     private const float PickupSnap = 0.12f;
     private const float PickupSteerStart = 0.16f;
     private const float SecondsPerLaneChange = 0.55f;
@@ -116,6 +118,7 @@ internal static unsafe class ChocoboRaceDriver
     private static bool aligningPickup;
     private static bool holdingJumpLane;
     private static float raceSpeed = 12f;
+    private static float peakSpeed = 12f;
     private static Vector3 lastSpeedPos;
     private static long lastSpeedAt;
     private static readonly Dictionary<ulong, (Vector3 Position, long At, float Lateral)> HazardMotion = [];
@@ -219,6 +222,8 @@ internal static unsafe class ChocoboRaceDriver
             CurrentLane = ChocoboRaceTrack.GetClosestLaneIndex(lanes, Player.Position, out _);
             // Super Sprint at the start is gated inside ShouldUseAbility; other items and abilities can still fire here.
             UseRaceActions(lanes);
+            // Steering stays off in the start and finish circles, but a trap there still has to be jumped.
+            JumpHazardsWithoutSteering(lanes);
         }
 
         Wanted.Clear();
@@ -242,6 +247,8 @@ internal static unsafe class ChocoboRaceDriver
         insideLane = -1;
         insideLaneCheckedAt = 0;
         lastSpeedAt = 0;
+        raceSpeed = 12f;
+        peakSpeed = 12f;
         HazardMotion.Clear();
         StopSteering();
     }
@@ -427,20 +434,31 @@ internal static unsafe class ChocoboRaceDriver
                 var instant = Vector3.Distance(position, lastSpeedPos) / dt;
                 if (instant is > 1f and < 35f)
                 {
-                    raceSpeed = raceSpeed * 0.75f + instant * 0.25f;
+                    // Follow acceleration quickly so a sprint does not jump late, and follow a slowdown
+                    // quickly so a leftover high speed does not jump early.
+                    var blend = instant > raceSpeed ? 0.6f : 0.45f;
+                    raceSpeed += (instant - raceSpeed) * blend;
+                    peakSpeed = Math.Max(peakSpeed, instant);
                 }
             }
+
+            peakSpeed = Math.Max(raceSpeed, peakSpeed - 10f * dt);
         }
 
         lastSpeedPos = position;
         lastSpeedAt = now;
     }
 
+    private static float JumpSpeed() => Math.Clamp(Math.Max(raceSpeed, peakSpeed * 0.9f), 6f, 32f);
+
     private static float JumpLead(float minimum)
     {
         var pingSeconds = Math.Max(0, Cfg.PingCorrection) * 0.05f;
-        var lead = raceSpeed * (JumpClearSeconds + pingSeconds);
-        return Math.Clamp(Math.Max(minimum, lead), minimum, 22f);
+        var speed = JumpSpeed();
+        // 0.03s covers the frame between deciding to jump and HandleInput sending the command.
+        var lead = speed * (JumpClearSeconds + pingSeconds + 0.03f);
+        var floor = Math.Max(minimum * 0.7f, speed * 0.34f);
+        return Math.Clamp(Math.Max(floor, lead), floor, 20f);
     }
 
     // Turns build sideways speed while the server applies them, and the chocobo slides on afterwards. The server ends a
@@ -696,14 +714,15 @@ internal static unsafe class ChocoboRaceDriver
                     return ChocoboRaceTrack.GetLaneLateral(lanes, dodge, Player.Position);
                 }
 
-                // Keep a coffer until the chocobo is past it. Dropping it as soon as the gap hits zero
-                // abandoned the box a moment before the hitbox, and a late trap only cancels a far detour.
+                // Keep a coffer until the chocobo is past it. A trap on the way, including one already
+                // inside 10 yalms, cancels the detour so the chocobo does not run through it.
                 var stillClose = keptTarget.Gap > -2.5f;
-                var blockedFar = PathBlocked(ahead, Math.Max(keptTarget.Gap, 0.1f), lateral, keptTarget.Lateral) && keptTarget.Gap > 10f;
-                if (stillClose && !blockedFar)
+                var trapOnPath = PathBlocked(ahead, Math.Max(keptTarget.Gap, 0.1f), lateral, keptTarget.Lateral) ||
+                                 ahead.Any(t => t.Bad && t.Gap > -1f && t.Gap < keptTarget.Gap + 1.5f && OverlapsPath(t, lateral));
+                if (stillClose && !trapOnPath)
                 {
                     committed = true;
-                    Jump(keptTarget.InAir, keptTarget.Gap);
+                    Jump(keptTarget.InAir, keptTarget.Gap - keptTarget.Radius);
                     return keptTarget.Lateral;
                 }
             }
@@ -713,7 +732,7 @@ internal static unsafe class ChocoboRaceDriver
 
         foreach (var threat in ahead)
         {
-            if (!threat.Bad || MathF.Abs(threat.Lateral - lateral) >= threat.Clearance + 0.75f)
+            if (!threat.Bad || !OverlapsPath(threat, lateral))
             {
                 continue;
             }
@@ -742,7 +761,7 @@ internal static unsafe class ChocoboRaceDriver
 
             commitment = (pickup.Id, false, -1);
             committed = true;
-            Jump(pickup.InAir, pickup.Gap);
+            Jump(pickup.InAir, pickup.Gap - pickup.Radius);
             return pickup.Lateral;
         }
 
@@ -806,21 +825,23 @@ internal static unsafe class ChocoboRaceDriver
 
     private static void AddPickups(List<List<Vector3>> lanes, List<RaceTarget> ahead)
     {
-        var objects = Svc.Objects
-            .Where(o => o.BaseId.EqualsAny(ChocoboRaceTrack.FlyingTreasures) ||
-                        o.BaseId.EqualsAny(ChocoboRaceTrack.GroundTreasures))
-            .Select(o => (Id: o.GameObjectId, o.Position))
-            .ToArray();
-        foreach (var t in ChocoboRaceTrack.GetTargetsAhead(lanes, Player.Position, [.. objects.Select(o => o.Position)], -2.5f))
+        foreach (var obj in Svc.Objects)
         {
-            if (t.Gap > TargetRange)
+            var flying = obj.BaseId.EqualsAny(ChocoboRaceTrack.FlyingTreasures);
+            if (!flying && !obj.BaseId.EqualsAny(ChocoboRaceTrack.GroundTreasures))
             {
                 continue;
             }
 
-            var obj = objects[t.Index];
-            var lateral = ChocoboRaceTrack.TryGetLateral(lanes, obj.Position, out var measured) ? measured : t.Lane;
-            ahead.Add(new(t.Gap, t.Distance, t.InAir, obj.Id, false, false, false, lateral, PanelHalfWidth));
+            if (!TryMeasure(lanes, obj.Position, out var gap, out var distance, out var lateral) ||
+                gap > TargetRange || gap < -2.5f)
+            {
+                continue;
+            }
+
+            var inAir = flying && obj.Position.Y > Player.Position.Y + 1.2f;
+            ahead.Add(new(gap, distance, inAir, obj.GameObjectId, false, false, false, lateral, PanelHalfWidth,
+                Math.Max(1.1f, obj.HitboxRadius)));
         }
     }
 
@@ -829,16 +850,18 @@ internal static unsafe class ChocoboRaceDriver
         var laneWidth = Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), MinLaneWidth, MaxLaneWidth);
         foreach (var obj in Svc.Objects)
         {
+            // Red and purple panels are the only bad magicked panels. A failed lateral read used to drop the panel.
             if (!obj.BaseId.EqualsAny(ChocoboRaceTrack.BadTreasures) ||
-                !ChocoboRaceTrack.TryGetLateral(lanes, obj.Position, out var panelLateral) ||
-                !TryGap(lanes, obj.Position, out var panelGap, out var panelDistance) ||
+                !TryMeasure(lanes, obj.Position, out var panelGap, out var panelDistance, out var panelLateral) ||
                 panelGap > HazardRange || panelGap < -2f)
             {
                 continue;
             }
 
+            var radius = Math.Max(PanelRadius, obj.HitboxRadius);
+            var clearance = Math.Max(PanelHalfWidth, radius / laneWidth + 0.35f);
             ahead.Add(new(panelGap, panelDistance, false, obj.GameObjectId, true, false, true,
-                Math.Clamp(panelLateral, 0f, last), PanelHalfWidth));
+                Math.Clamp(panelLateral, 0f, last), clearance, radius));
         }
 
         var goobbueNearby = false;
@@ -868,33 +891,30 @@ internal static unsafe class ChocoboRaceDriver
                 obj.BaseId.EqualsAny(ChocoboRaceTrack.FlyingTreasures) ||
                 obj.BaseId.EqualsAny(ChocoboRaceTrack.GroundTreasures) ||
                 obj.BaseId.EqualsAny(ChocoboRaceTrack.BadTreasures) ||
-                !ChocoboRaceTrack.TryGetLateral(lanes, obj.Position, out var lateral) ||
-                lateral < -0.4f || lateral > last + 0.4f)
+                !TryMeasure(lanes, obj.Position, out var gap, out var distance, out var lateral) ||
+                lateral < -0.4f || lateral > last + 0.4f ||
+                gap > HazardRange || gap < -2f)
             {
                 continue;
             }
 
-            if (!TryGap(lanes, obj.Position, out var gap, out var distance) || gap > HazardRange || gap < -2f)
-            {
-                continue;
-            }
-
-            var clearance = Math.Max(PanelHalfWidth, obj.HitboxRadius / laneWidth + 0.4f);
-            ahead.Add(new(gap, distance, false, obj.GameObjectId, true, false, false, Math.Clamp(lateral, 0f, last), clearance));
+            var radius = Math.Max(1.2f, obj.HitboxRadius);
+            var clearance = Math.Max(PanelHalfWidth, radius / laneWidth + 0.4f);
+            ahead.Add(new(gap, distance, false, obj.GameObjectId, true, false, false, Math.Clamp(lateral, 0f, last), clearance, radius));
         }
     }
 
     private static void AddMonsterHazard(List<List<Vector3>> lanes, int last, float laneWidth, IGameObject obj, List<RaceTarget> ahead)
     {
         var caster = ChocoboRaceTrack.IsOffTrackCaster(obj);
-        var hasLateral = ChocoboRaceTrack.TryGetLateral(lanes, obj.Position, out var lateral);
-        var onTrack = hasLateral && lateral >= -0.75f && lateral <= last + 0.75f;
-        if (!TryGap(lanes, obj.Position, out var gap, out var distance))
+        if (!TryMeasure(lanes, obj.Position, out var gap, out var distance, out var lateral))
         {
             gap = 0f;
             distance = Vector3.Distance(Player.Position, obj.Position);
+            lateral = ChocoboRaceTrack.GetClosestLaneIndex(lanes, obj.Position, out _);
         }
 
+        var onTrack = lateral >= -0.75f && lateral <= last + 0.75f;
         if (caster)
         {
             AddCasterAoE(lanes, last, laneWidth, obj, ahead);
@@ -911,17 +931,18 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         var predicted = PredictLateral(obj, lateral, gap);
-        var clearance = Math.Max(MonsterClearance, obj.HitboxRadius / laneWidth + 0.55f);
+        var radius = Math.Max(1.1f, obj.HitboxRadius);
+        var clearance = Math.Max(MonsterClearance, radius / laneWidth + 0.55f);
         if (ChocoboRaceTrack.IsMovingHazard(obj))
         {
             clearance += 0.45f;
         }
 
         var jumpable = ChocoboRaceTrack.CanJumpHazard(obj);
-        ahead.Add(new(gap, distance, false, obj.GameObjectId, true, true, jumpable, Math.Clamp(lateral, 0f, last), clearance));
+        ahead.Add(new(gap, distance, false, obj.GameObjectId, true, true, jumpable, Math.Clamp(lateral, 0f, last), clearance, radius));
         if (MathF.Abs(predicted - lateral) > 0.35f)
         {
-            ahead.Add(new(gap, distance, false, SyntheticId(obj.GameObjectId, 1), true, true, jumpable, Math.Clamp(predicted, 0f, last), clearance));
+            ahead.Add(new(gap, distance, false, SyntheticId(obj.GameObjectId, 1), true, true, jumpable, Math.Clamp(predicted, 0f, last), clearance, radius));
         }
     }
 
@@ -1003,9 +1024,8 @@ internal static unsafe class ChocoboRaceDriver
         var sampleIndex = 2;
         foreach (var sample in samples)
         {
-            if (!ChocoboRaceTrack.TryGetLateral(lanes, sample, out var lateral) ||
+            if (!TryMeasure(lanes, sample, out var gap, out var distance, out var lateral) ||
                 lateral < -0.35f || lateral > last + 0.35f ||
-                !TryGap(lanes, sample, out var gap, out var distance) ||
                 gap > HazardRange || gap < -2f)
             {
                 continue;
@@ -1018,7 +1038,7 @@ internal static unsafe class ChocoboRaceDriver
             }
 
             ahead.Add(new(gap, distance, false, SyntheticId(obj.GameObjectId, sampleIndex++), true, true, false,
-                Math.Clamp(lateral, 0f, last), Math.Max(1.3f, halfWidth / laneWidth * 0.35f)));
+                Math.Clamp(lateral, 0f, last), Math.Max(1.3f, halfWidth / laneWidth * 0.35f), 1.2f));
         }
     }
 
@@ -1043,19 +1063,103 @@ internal static unsafe class ChocoboRaceDriver
         return lateral + lateralSpeed * Math.Clamp(arrival, 0f, 1.4f);
     }
 
-    private static bool TryGap(List<List<Vector3>> lanes, Vector3 position, out float gap, out float distance)
+    // Gap is measured on one shared lane. Using the object's own closest lane made a curve or the Costa bridge
+    // report a panel as already passed, or far away, so the chocobo ran straight over it.
+    private static bool TryMeasure(List<List<Vector3>> lanes, Vector3 position, out float gap, out float distance, out float lateral)
     {
         gap = 0f;
         distance = Vector3.Distance(Player.Position, position);
-        var lane = ChocoboRaceTrack.GetClosestLaneIndex(lanes, position, out _);
-        if (lane < 0)
+        lateral = 0f;
+        if (lanes.Count == 0)
         {
             return false;
         }
 
-        gap = ChocoboRaceTrack.GetDistanceAlong(lanes[lane], position) - ChocoboRaceTrack.GetDistanceAlong(lanes[lane], Player.Position);
+        var last = lanes.Count - 1;
+        var closest = ChocoboRaceTrack.GetClosestLaneIndex(lanes, position, out _);
+        if (closest < 0)
+        {
+            return false;
+        }
+
+        if (ChocoboRaceTrack.TryGetLateral(lanes, position, out var measured) && MathF.Abs(measured - closest) <= 1.35f)
+        {
+            lateral = measured;
+        }
+        else
+        {
+            lateral = closest;
+        }
+
+        lateral = Math.Clamp(lateral, 0f, last);
+        var middle = lanes.Count / 2;
+        gap = LaneGap(lanes[middle], position);
+        if (GapAgrees(gap, distance))
+        {
+            return true;
+        }
+
+        var playerLane = ChocoboRaceTrack.GetClosestLaneIndex(lanes, Player.Position, out _);
+        var best = gap;
+        var found = false;
+        foreach (var laneIndex in new[] { playerLane, closest, middle })
+        {
+            if (laneIndex < 0 || laneIndex > last)
+            {
+                continue;
+            }
+
+            var candidate = LaneGap(lanes[laneIndex], position);
+            if (!GapAgrees(candidate, distance))
+            {
+                continue;
+            }
+
+            if (!found || MathF.Abs(candidate - distance) < MathF.Abs(best - distance))
+            {
+                best = candidate;
+                found = true;
+            }
+        }
+
+        if (found)
+        {
+            gap = best;
+        }
+        else if (distance <= HazardRange && AheadOfPlayer(position))
+        {
+            gap = distance;
+        }
+        else
+        {
+            gap = -distance;
+        }
+
         return true;
     }
+
+    private static float LaneGap(List<Vector3> lane, Vector3 position) =>
+        ChocoboRaceTrack.GetDistanceAlong(lane, position) - ChocoboRaceTrack.GetDistanceAlong(lane, Player.Position);
+
+    private static bool GapAgrees(float gap, float distance) =>
+        gap >= -3f && gap <= HazardRange && MathF.Abs(gap) <= distance + 18f;
+
+    private static bool AheadOfPlayer(Vector3 position)
+    {
+        var player = Player.Object;
+        if (player == null)
+        {
+            return false;
+        }
+
+        var forward = new Vector3(MathF.Sin(player.Rotation), 0f, MathF.Cos(player.Rotation));
+        var delta = position - Player.Position;
+        delta.Y = 0f;
+        return Vector3.Dot(delta, forward) > -1.5f;
+    }
+
+    private static bool OverlapsPath(RaceTarget threat, float lateral) =>
+        MathF.Abs(threat.Lateral - lateral) < threat.Clearance + ThreatReactLanes;
 
     private static ulong SyntheticId(ulong id, int salt) => id ^ ((ulong)(salt + 1) << 48);
 
@@ -1097,12 +1201,12 @@ internal static unsafe class ChocoboRaceDriver
 
     private static bool ShouldHoldJumpLane(List<RaceTarget> ahead, RaceTarget threat, float lateral, int last)
     {
-        if (MathF.Abs(threat.Lateral - lateral) >= threat.Clearance + 0.35f)
+        if (!OverlapsPath(threat, lateral))
         {
             return false;
         }
 
-        if (threat.Gap > JumpLead(JumpOverDistance) + 5f)
+        if (threat.Gap - threat.Radius > JumpLead(JumpOverDistance) + 5f)
         {
             return false;
         }
@@ -1134,7 +1238,7 @@ internal static unsafe class ChocoboRaceDriver
     }
 
     private readonly record struct RaceTarget(
-        float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral, float Clearance);
+        float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral, float Clearance, float Radius);
 
     // The inside lane of the corners coming up, or -1 on a straight. It changes only when another lane is clearly
     // shorter, so it does not flick between lanes that are about as long.
@@ -1166,21 +1270,33 @@ internal static unsafe class ChocoboRaceDriver
         return insideLane;
     }
 
-    private static void Jump(bool inAir, float gap)
+    private static void Jump(bool inAir, float impactGap)
     {
         if (inAir)
         {
-            JumpNow(gap, 7f);
+            JumpNow(impactGap, 7f);
         }
+    }
+
+    private static void JumpHazardsWithoutSteering(List<List<Vector3>> lanes)
+    {
+        var last = lanes.Count - 1;
+        if (!TryMeasure(lanes, Player.Position, out _, out _, out var lateral))
+        {
+            lateral = Math.Max(0, CurrentLane);
+        }
+
+        JumpOverThreat(AheadObjects(lanes, last), lateral, last);
     }
 
     // Ground panels can be jumped. Mandragoras can too. A wall of panels with no free lane is jumped even when
     // the hazard itself is not normally jumped, because steering aside would still land on another trap.
+    // The nearest overlapping threat is the one that matters; a farther threat is handled on a later frame.
     private static void JumpOverThreat(List<RaceTarget> ahead, float lateral, int last)
     {
         foreach (var threat in ahead)
         {
-            if (!threat.Bad || MathF.Abs(threat.Lateral - lateral) >= threat.Clearance + 0.35f)
+            if (!threat.Bad || !OverlapsPath(threat, lateral))
             {
                 continue;
             }
@@ -1190,16 +1306,17 @@ internal static unsafe class ChocoboRaceDriver
                               DodgeLane(ahead, threat, lateral, last) == currentLane;
             if (threat.Jumpable || noClearLane)
             {
-                JumpNow(threat.Gap, JumpOverDistance);
+                // Jump from the leading edge, not the centre. A panel and a monster reach the chocobo at different gaps.
+                JumpNow(threat.Gap - threat.Radius, JumpOverDistance);
             }
 
             return;
         }
     }
 
-    private static void JumpNow(float gap, float minimum)
+    private static void JumpNow(float impactGap, float minimum)
     {
-        if (gap < JumpLead(minimum) && gap > -0.4f && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 700))
+        if (impactGap < JumpLead(minimum) && impactGap > -1.1f && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 480))
         {
             jumpWanted = true;
         }
