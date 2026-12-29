@@ -1,8 +1,10 @@
+using Dalamud.Game.ClientState.Keys;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Hooking;
 using ECommons;
 using ECommons.GameHelpers;
+using ECommons.Reflection;
 using ECommons.Throttlers;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
@@ -19,7 +21,8 @@ using System.Numerics;
 namespace Saucy.ChocoboRacing;
 
 // Steering, acceleration and item use from Chocoholic by kawaii.
-// While driving, the HandleInput hook sends the race commands itself instead of reading the player's binds.
+// While driving, the race reads the same movement keys a player presses. HandleInput is left intact:
+// jump is read by the chocobo movement code outside that step, and a one-shot race command never reaches it.
 internal static unsafe class ChocoboRaceDriver
 {
     private enum Command
@@ -89,11 +92,20 @@ internal static unsafe class ChocoboRaceDriver
     private const uint SuperSprint = 1058;
     public const uint SuperSprintAbility = 58;
     private const int SprintBoost = 2;
+    private const int KeyDown = 3; // Dalamud key state used by Chocoholic while a race key is held
+    private const long JumpHoldMs = 220; // jump is read outside HandleInput, so the key stays down across frames
+    private const long BindRefreshMs = 5000;
     private static readonly uint[] Enfeebled = [Heavy, Frenzied, 633, 634, 635]; // Lamed, Silenced, Distracted
 
     private static Hook<RaceChocoboDirector.Delegates.HandleInput>? handleInputHook;
     private static readonly HashSet<Command> Wanted = [];
-    private static bool jumpWanted;
+    private static readonly HashSet<VirtualKey> InjectedKeys = [];
+    private static readonly Dictionary<InputId, VirtualKey> DriveBinds = [];
+    private static long bindsReadAt;
+    private static bool driveBindsReady;
+    private static bool loggedBindFallback;
+    private static long jumpUntil;
+    private static bool fallbackJumpSent;
     private static long lastDriveAt;
     private static bool sprinting;
     private static int goAroundLane = -1;
@@ -206,14 +218,25 @@ internal static unsafe class ChocoboRaceDriver
             var currentLane = ChocoboRaceTrack.GetClosestLaneIndex(lanes, Player.Position, out _);
             CurrentLane = currentLane;
             UseRaceActions(lanes);
-            if (ChocoboRaceTrack.TryGetLateral(lanes, Player.Position, out var lateral))
+            // A collapsed outer-lane projection used to skip every coffer and trap for that stretch.
+            if (!ChocoboRaceTrack.TryGetLateral(lanes, Player.Position, out var lateral))
+            {
+                if (currentLane < 0)
+                {
+                    StopSteering();
+                    JumpHazardsWithoutSteering(lanes);
+                    lateral = float.NaN;
+                }
+                else
+                {
+                    lateral = currentLane;
+                }
+            }
+
+            if (!float.IsNaN(lateral))
             {
                 var laneWidth = Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), MinLaneWidth, MaxLaneWidth);
                 Steer(lateral, GetSteerTarget(lanes, currentLane, lateral), hasRacer ? ServerTurn(racer) : 0, laneWidth, commands);
-            }
-            else
-            {
-                StopSteering();
             }
         }
         else
@@ -229,12 +252,22 @@ internal static unsafe class ChocoboRaceDriver
         Wanted.Clear();
         Wanted.UnionWith(commands);
         lastDriveAt = Environment.TickCount64;
+        if (IsPausedForManualInput)
+        {
+            ClearDriveKeys();
+        }
+        else
+        {
+            ApplyDriveKeys();
+        }
     }
 
     public static void Release()
     {
         Wanted.Clear();
-        jumpWanted = false;
+        jumpUntil = 0;
+        fallbackJumpSent = false;
+        ClearDriveKeys();
         lastDriveAt = 0;
         CurrentLane = -1;
         sprinting = false;
@@ -272,6 +305,7 @@ internal static unsafe class ChocoboRaceDriver
         {
             if (!IsDriving || !IsRacingChocobo())
             {
+                ClearDriveKeys();
                 handleInputHook!.Original(director);
                 return;
             }
@@ -283,24 +317,41 @@ internal static unsafe class ChocoboRaceDriver
 
             if (IsPausedForManualInput)
             {
-                jumpWanted = false;
+                jumpUntil = 0;
+                ClearDriveKeys();
                 handleInputHook!.Original(director);
                 return;
             }
 
+            // Feed the binds the race already reads, then let HandleInput run. Replacing this step and
+            // sending race commands skipped the movement code that actually jumps the chocobo.
+            if (DriveBindsReady())
+            {
+                ApplyDriveKeys();
+                handleInputHook!.Original(director);
+                return;
+            }
+
+            ClearDriveKeys();
             Apply(director, ref director->IsAccelerating, Wanted.Contains(Command.Forward), AccelerateOn, AccelerateOff);
             Apply(director, ref director->IsTurningLeft, Wanted.Contains(Command.Left), TurnLeftOn, TurnLeftOff);
             Apply(director, ref director->IsTurningRight, Wanted.Contains(Command.Right), TurnRightOn, TurnRightOff);
             Apply(director, ref director->IsDecelerating, Wanted.Contains(Command.Back), BrakeOn, BrakeOff);
-            if (jumpWanted)
+            if (JumpHeld() && !fallbackJumpSent)
             {
-                jumpWanted = false;
+                fallbackJumpSent = true;
                 director->SendEventCommand(JumpCommand);
+            }
+
+            if (!JumpHeld())
+            {
+                fallbackJumpSent = false;
             }
         }
         catch (Exception ex)
         {
             Svc.Log.Error(ex, "[ChocoboRacing] HandleInput detour failed");
+            ClearDriveKeys();
             handleInputHook!.Original(director);
         }
     }
@@ -333,16 +384,166 @@ internal static unsafe class ChocoboRaceDriver
 
         var stickX = input->GetAxisInput(3) / 100f;
         var stickY = input->GetAxisInput(4) / 100f;
+        // Keys Saucy is holding are the race controls, not the player taking over.
         return MathF.Abs(stickX) >= StickThreshold || MathF.Abs(stickY) >= StickThreshold ||
-               input->IsInputIdDownIgnoreGamepadModifier(InputId.MOVE_FORE) ||
+               PlayerHolding(input, InputId.MOVE_FORE) ||
                input->IsInputIdDownIgnoreGamepadModifier(InputId.PAD_MAP_ZOOM) ||
-               input->IsInputIdDownIgnoreGamepadModifier(InputId.MOVE_LEFT) ||
-               input->IsInputIdDownIgnoreGamepadModifier(InputId.MOVE_STRIFE_L) ||
-               input->IsInputIdDownIgnoreGamepadModifier(InputId.MOVE_RIGHT) ||
-               input->IsInputIdDownIgnoreGamepadModifier(InputId.MOVE_STRIFE_R) ||
-               input->IsInputIdDownIgnoreGamepadModifier(InputId.MOVE_BACK) ||
-               input->IsInputIdPressedIgnoreGamepadModifier(InputId.JUMP) ||
-               input->IsInputIdPressedIgnoreGamepadModifier(InputId.PAD_JUMPANDCANCELCAST);
+               PlayerHolding(input, InputId.MOVE_LEFT) ||
+               PlayerHolding(input, InputId.MOVE_STRIFE_L) ||
+               PlayerHolding(input, InputId.MOVE_RIGHT) ||
+               PlayerHolding(input, InputId.MOVE_STRIFE_R) ||
+               PlayerHolding(input, InputId.MOVE_BACK) ||
+               (input->IsInputIdPressedIgnoreGamepadModifier(InputId.JUMP) && !JumpHeld()) ||
+               (input->IsInputIdPressedIgnoreGamepadModifier(InputId.PAD_JUMPANDCANCELCAST) && !JumpHeld());
+    }
+
+    private static bool PlayerHolding(UIInputData* input, InputId id) =>
+        input->IsInputIdDownIgnoreGamepadModifier(id) && !InjectedInput(input, id);
+
+    private static bool InjectedInput(UIInputData* input, InputId id) =>
+        TryReadBind(input, id, out var key) && InjectedKeys.Contains(key);
+
+    private static bool JumpHeld() => Environment.TickCount64 < jumpUntil;
+
+    private static bool DriveBindsReady()
+    {
+        RefreshDriveBinds();
+        return driveBindsReady;
+    }
+
+    private static void RefreshDriveBinds()
+    {
+        var now = Environment.TickCount64;
+        if (driveBindsReady && now - bindsReadAt < BindRefreshMs)
+        {
+            return;
+        }
+
+        bindsReadAt = now;
+        DriveBinds.Clear();
+        var input = UIInputData.Instance();
+        if (input == null)
+        {
+            driveBindsReady = false;
+            return;
+        }
+
+        ReadBind(input, InputId.MOVE_FORE);
+        ReadBind(input, InputId.MOVE_BACK);
+        ReadBind(input, InputId.MOVE_LEFT);
+        ReadBind(input, InputId.MOVE_RIGHT);
+        ReadBind(input, InputId.MOVE_STRIFE_L);
+        ReadBind(input, InputId.MOVE_STRIFE_R);
+        ReadBind(input, InputId.JUMP);
+        driveBindsReady = DriveBinds.ContainsKey(InputId.MOVE_FORE) &&
+                          DriveBinds.ContainsKey(InputId.JUMP) &&
+                          (DriveBinds.ContainsKey(InputId.MOVE_LEFT) || DriveBinds.ContainsKey(InputId.MOVE_STRIFE_L)) &&
+                          (DriveBinds.ContainsKey(InputId.MOVE_RIGHT) || DriveBinds.ContainsKey(InputId.MOVE_STRIFE_R));
+        if (!driveBindsReady && !loggedBindFallback)
+        {
+            loggedBindFallback = true;
+            Svc.Log.Warning("[ChocoboRacing] Race movement keys are unbound or use a modifier; falling back to race commands");
+        }
+    }
+
+    private static void ReadBind(UIInputData* input, InputId id)
+    {
+        if (TryReadBind(input, id, out var key))
+        {
+            DriveBinds[id] = key;
+        }
+    }
+
+    private static bool TryReadBind(UIInputData* input, InputId id, out VirtualKey key)
+    {
+        key = VirtualKey.NO_KEY;
+        var bind = input->GetKeybind(id);
+        if (bind == null)
+        {
+            return false;
+        }
+
+        foreach (var setting in bind->KeySettings)
+        {
+            if (setting.Key == SeVirtualKey.NO_KEY || setting.KeyModifier != KeyModifierFlag.None)
+            {
+                continue;
+            }
+
+            key = (VirtualKey)(byte)setting.Key;
+            return key != VirtualKey.NO_KEY;
+        }
+
+        return false;
+    }
+
+    // Hold the same keys LatihasChocobo and Chocoholic hold, so the race and the jump reader both see them.
+    private static void ApplyDriveKeys()
+    {
+        if (!DriveBindsReady())
+        {
+            return;
+        }
+
+        var left = Wanted.Contains(Command.Left) && !Wanted.Contains(Command.Right);
+        var right = Wanted.Contains(Command.Right) && !Wanted.Contains(Command.Left);
+        SetBoundKey(InputId.MOVE_FORE, Wanted.Contains(Command.Forward));
+        SetBoundKey(InputId.MOVE_BACK, Wanted.Contains(Command.Back));
+        SetBoundKey(InputId.MOVE_LEFT, left);
+        SetBoundKey(InputId.MOVE_STRIFE_L, left);
+        SetBoundKey(InputId.MOVE_RIGHT, right);
+        SetBoundKey(InputId.MOVE_STRIFE_R, right);
+        SetBoundKey(InputId.JUMP, JumpHeld());
+    }
+
+    private static void SetBoundKey(InputId id, bool down)
+    {
+        if (!DriveBinds.TryGetValue(id, out var key))
+        {
+            return;
+        }
+
+        if (down)
+        {
+            DalamudReflector.SetKeyState(key, KeyDown);
+            InjectedKeys.Add(key);
+            return;
+        }
+
+        // Left and strafe often share one key. Releasing one bind must not lift the other.
+        if (!InjectedKeys.Contains(key) || KeyStillWanted(key))
+        {
+            return;
+        }
+
+        InjectedKeys.Remove(key);
+        DalamudReflector.SetKeyState(key, 0);
+    }
+
+    private static bool KeyStillWanted(VirtualKey key)
+    {
+        var left = Wanted.Contains(Command.Left) && !Wanted.Contains(Command.Right);
+        var right = Wanted.Contains(Command.Right) && !Wanted.Contains(Command.Left);
+        return (BindUses(InputId.MOVE_FORE, key) && Wanted.Contains(Command.Forward)) ||
+               (BindUses(InputId.MOVE_BACK, key) && Wanted.Contains(Command.Back)) ||
+               (BindUses(InputId.MOVE_LEFT, key) && left) ||
+               (BindUses(InputId.MOVE_STRIFE_L, key) && left) ||
+               (BindUses(InputId.MOVE_RIGHT, key) && right) ||
+               (BindUses(InputId.MOVE_STRIFE_R, key) && right) ||
+               (BindUses(InputId.JUMP, key) && JumpHeld());
+    }
+
+    private static bool BindUses(InputId id, VirtualKey key) =>
+        DriveBinds.TryGetValue(id, out var bound) && bound == key;
+
+    private static void ClearDriveKeys()
+    {
+        foreach (var key in InjectedKeys)
+        {
+            DalamudReflector.SetKeyState(key, 0);
+        }
+
+        InjectedKeys.Clear();
     }
 
     // Pacing from wahcobo by wah. Dynamic mode replaces the fixed final-sprint percentage.
@@ -455,7 +656,7 @@ internal static unsafe class ChocoboRaceDriver
     {
         var pingSeconds = Math.Max(0, Cfg.PingCorrection) * 0.05f;
         var speed = JumpSpeed();
-        // 0.03s covers the frame between deciding to jump and HandleInput sending the command.
+        // 0.03s covers the frame between deciding to jump and the movement code reading the held jump key.
         var lead = speed * (JumpClearSeconds + pingSeconds + 0.03f);
         var floor = Math.Max(minimum * 0.7f, speed * 0.34f);
         return Math.Clamp(Math.Max(floor, lead), floor, 20f);
@@ -1318,7 +1519,7 @@ internal static unsafe class ChocoboRaceDriver
     {
         if (impactGap < JumpLead(minimum) && impactGap > -1.1f && EzThrottler.Throttle("Saucy.ChocoboRacing.Jump", 480))
         {
-            jumpWanted = true;
+            jumpUntil = Environment.TickCount64 + JumpHoldMs;
         }
     }
 
