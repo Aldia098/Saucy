@@ -1277,4 +1277,49 @@
   <data name="GoalRunMoney" xml:space="preserve">
     <value>Cost breakdown</value>
   </data>
+  <data name="GoalStarPrediction" xml:space="preserve">
+    <value>This foal · chance of 4★ in all five</value>
+  </data>
+  <data name="GoalStarNext" xml:space="preserve">
+    <value>Next foal · chance of 4★ in all five</value>
+  </data>
+  <data name="GoalStarFoal" xml:space="preserve">
+    <value>Chance of 4★ in all five at registration</value>
+  </data>
+  <data name="GoalStarParents" xml:space="preserve">
+    <value>Based on both parents</value>
+  </data>
+  <data name="GoalStarNew" xml:space="preserve">
+    <value>Recalculate after collection</value>
+  </data>
+  <data name="GoalStarUnknown" xml:space="preserve">
+    <value>Parents unknown. Recalculate after collection.</value>
+  </data>
+  <data name="GoalStarGroup" xml:space="preserve">
+    <value>Repeat coverings with this pair</value>
+  </data>
+  <data name="GoalStarAny" xml:space="preserve">
+    <value>At least one foal with all five at 4★</value>
+  </data>
+  <data name="GoalStarActual" xml:space="preserve">
+    <value>Registered · 4★ attributes</value>
+  </data>
+  <data name="GoalStarPast" xml:space="preserve">
+    <value>Last 10 foals</value>
+  </data>
+  <data name="GoalStarHeader" xml:space="preserve">
+    <value>Ready at   ·   Prediction → After collection → Registration result</value>
+  </data>
+  <data name="GoalStarHelp" xml:space="preserve">
+    <value>Estimates assume an independent 50/50 roll for each attribute, regardless of colour or pedigree. On collection, the estimate uses the foal’s own genes. Registration shows the actual number of 4★ attributes.</value>
+  </data>
+  <data name="GoalStarLast" xml:space="preserve">
+    <value>Previous foal</value>
+  </data>
+  <data name="GoalStarUncertain" xml:space="preserve">
+    <value>No reliable data yet</value>
+  </data>
+  <data name="GoalStarRetry" xml:space="preserve">
+    <value>Recalculate after buying a permission</value>
+  </data>
 </root>

@@ -1,0 +1,88 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Saucy.ChocoboBreeding;
+
+// Each record is scoped to a character and a particular receipt. Only observations
+// are persisted. No instructions, budgets or automation state are restored.
+[Serializable]
+public sealed class BreedingStarRecord
+{
+    public uint Receipt { get; set; }
+    public long ReadyAt { get; set; }
+    public double? Forecast { get; set; }
+    public double? Collected { get; set; }
+    public string FoalKey { get; set; } = "";
+    public int? FullStats { get; set; }
+}
+
+internal static class StarOdds
+{
+    internal const int HistoryLimit = 10;
+
+    // Registered is the probability of a five-trait phenotype. Carry and Success
+    // answer different questions about inherited genes and the configured goal.
+    public static double? Cover(BreedingForm a, BreedingForm b) =>
+        GoalPlanner.Evaluate(a, b, new(0))?.Registered;
+
+    public static double? Foal(BreedingForm f) =>
+        f.Kind == FormKind.Fledgling && GoalPlanner.Valid(f) ? GoalPlanner.Registration(f) : null;
+
+    public static double Cumulative(double p, int count) =>
+        count > 0 ? 1 - Math.Pow(1 - p, count) : 0;
+
+    private static string Key(BreedingForm f) =>
+        $"{f.ItemId}/{f.Identity}/{f.Pedigree}/{f.Female}/{f.Colour}/{f.Ability}/{string.Concat(f.SireStars ?? [])}/{string.Concat(f.DamStars ?? [])}";
+
+    public static BreedingForm? NewFoal(IReadOnlyList<BreedingForm> before, IReadOnlyList<BreedingForm> after)
+    {
+        // A bag sort can move every certificate. Subtract the old copies by their
+        // contents and require a single unambiguous addition.
+        var previous = before.Where(f => f.Kind == FormKind.Fledgling).GroupBy(Key).ToDictionary(g => g.Key, g => g.Count());
+        BreedingForm? found = null;
+        foreach (var group in after.Where(f => f.Kind == FormKind.Fledgling).GroupBy(Key))
+        {
+            previous.Remove(group.Key, out var oldCount);
+            if (group.Count() == oldCount) continue;
+            if (oldCount != 0 || group.Count() != 1 || found != null) return null;
+            found = group.First();
+        }
+        return previous.Count == 0 ? found : null;
+    }
+
+    public static long ReadyTime(DateTime at) => new DateTimeOffset(at).ToUnixTimeSeconds();
+
+    public static BreedingStarRecord? Find(IReadOnlyList<BreedingStarRecord> history, BreedingForm proof) =>
+        proof.Kind != FormKind.Proof || proof.ReadyAt == default ? null :
+        history.FirstOrDefault(r => r.Receipt == proof.ItemId && r.ReadyAt == ReadyTime(proof.ReadyAt));
+
+    public static BreedingStarRecord? Remember(List<BreedingStarRecord> history, BreedingForm proof, double? forecast)
+    {
+        if (proof.Kind != FormKind.Proof || proof.ReadyAt == default || proof.ItemId == 0) return null;
+        if (Find(history, proof) is { } known) return known;
+        var record = new BreedingStarRecord { Receipt = proof.ItemId, ReadyAt = ReadyTime(proof.ReadyAt), Forecast = forecast };
+        history.Insert(0, record);
+        if (history.Count > HistoryLimit) history.RemoveRange(HistoryLimit, history.Count - HistoryLimit);
+        return record;
+    }
+
+    public static bool Collected(List<BreedingStarRecord> history, BreedingForm proof, BreedingForm child)
+    {
+        if (Foal(child) is not { } chance || Remember(history, proof, null) is not { Collected: null } record)
+            return false;
+        record.Collected = chance;
+        record.FoalKey = Key(child);
+        return true;
+    }
+
+    public static BreedingStarRecord? ForChild(IReadOnlyList<BreedingStarRecord> history, BreedingForm child)
+    {
+        if (Foal(child) == null) return null;
+        var key = Key(child);
+        var matches = history.Where(r => r.FullStats == null && r.FoalKey == key).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    public static int FullCount(int mask) => System.Numerics.BitOperations.PopCount((uint)(mask & GoalPlanner.Perfect));
+}
