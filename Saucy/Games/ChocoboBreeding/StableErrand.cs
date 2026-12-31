@@ -323,9 +323,17 @@ internal static unsafe class StableErrand
         // Once confirmed, do not open another paid menu while waiting for the inventory update.
         if (GoalRun.Active && goalPaymentSent)
         {
-            if (IsBusy() && !IsQuestionVisible())
+            if (IsBusy() && !SelectYesnoHelper.IsVisible())
             {
-                if (action == StableAction.Retire && Svc.Targets.Target?.BaseId == Trainer && GoalRun.MatchesActive(errand.Selected) && HandleFarewell())
+                // The trainer can ask for a farewell after the retirement confirmation.
+                // Leave all other choices untouched until the inventory update arrives.
+                if (SelectStringHelper.TryGetVisibleSelectString(out _))
+                {
+                    if (action == StableAction.Retire && Svc.Targets.Target?.BaseId == Trainer && ValidateTarget(action))
+                        HandleFarewell();
+                    return;
+                }
+                if (SelectStringHelper.TryGetVisibleSelectIconString(out _) && Svc.Targets.Target?.BaseId != NpcFor(action))
                     return;
                 LeaveNpc();
             }
@@ -341,10 +349,10 @@ internal static unsafe class StableErrand
     {
         StableAction.Register => errand.Selected is { } form && RaceChocobo.Progress.Rank == 0 && RaceChocobo.CheckSlot(form),
         StableAction.Cover => errand.Selected is { } a && errand.Partner is { } b && a.SlotKey != b.SlotKey &&
-            RaceChocobo.CheckSlot(a) && RaceChocobo.CheckSlot(b) && RaceChocobo.HasSpace(),
-        StableAction.Retire => GoalRun.MatchesActive(errand.Selected) && RaceChocobo.HasSpace(),
+            RaceChocobo.CheckSlot(a) && RaceChocobo.CheckSlot(b) && RaceChocobo.HasSpace(GoalRun.RequiredSlots(errand)),
+        StableAction.Retire => GoalRun.MatchesActive(errand.Selected) && RaceChocobo.HasSpace(GoalRun.RequiredSlots(errand)),
         StableAction.Collect => errand.Selected is { } proof && proof.ReadyAt <= DateTime.Now && RaceChocobo.CheckSlot(proof),
-        StableAction.BuyPermission => GoalRun.PurchasesLeft > 0 && RaceChocobo.HasSpace(),
+        StableAction.BuyPermission => GoalRun.CanBuy(errand),
         _ => false
     };
 
@@ -535,7 +543,7 @@ internal static unsafe class StableErrand
             return;
         }
 
-        SelectYesnoHelper.PressYes(yesno);
+        if (!SelectYesnoHelper.PressYes(yesno)) return;
         if (GoalRun.Active && action is StableAction.Cover or StableAction.Register or StableAction.Retire or StableAction.BuyPermission)
             goalPaymentSent = true;
         if (action == StableAction.Cover)
@@ -630,6 +638,11 @@ internal static unsafe class StableErrand
     {
         var price = Offers[item].Price;
         var total = price * buyAmount;
+        if (GoalRun.Active && (Svc.Targets.Target?.BaseId != Trader || item != wantedItem || !GoalRun.CanBuy(errand)))
+        {
+            Fail("the shop or the intended parent changed");
+            return true;
+        }
         if (total > budget)
         {
             return false;

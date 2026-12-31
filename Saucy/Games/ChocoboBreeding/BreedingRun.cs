@@ -27,6 +27,7 @@ internal static class BreedingRun
     private static int permissionsBought;
     private static int raceGoal;
     private static long waitUntil;
+    private static long verifyUntil;
     private static bool mayBuyFirstForm;
     private static bool triedGates;
     private static bool triedCleanup;
@@ -132,6 +133,7 @@ internal static class BreedingRun
         ChocoboRacingSession.DisableConflictingModules("Breeding");
         ForgetPayments();
         errand = null;
+        verifyUntil = 0;
         raceGoal = tries = 0;
         waitUntil = questActiveAt = 0;
         triedGates = startedByGateRunner = false;
@@ -195,6 +197,13 @@ internal static class BreedingRun
             return;
         }
 
+        if (GoalRun.Active && (GoldSaucerGateRunner.IsRunning ||
+            ChocoboRacingSession.IsEnabled && !C.ChocoboRacing.StartedByBreedingRun))
+        {
+            StopWith(GoalRun.Text("StopNotice"));
+            return;
+        }
+
         if (Svc.Condition[ConditionFlag.BoundByDuty56] && !ChocoboRacingSession.IsInRace && !GoldSaucerGateRunner.IsRunning)
         {
             if (GoalRun.Active && (errand != null || StableErrand.IsRunning))
@@ -248,15 +257,27 @@ internal static class BreedingRun
 
     private static void FinishErrand(BreedingStep step)
     {
-        errand = null;
         if (GoalRun.Active)
         {
-            if (StableErrand.Result != ErrandResult.Done || !GoalRun.Complete(step))
+            // The trainer window can close before either bag or registration data arrives.
+            // Poll the result only. Keep the errand occupied so a paid action cannot repeat.
+            var now = Environment.TickCount64;
+            if (verifyUntil == 0) verifyUntil = now + 5000;
+            if (StableErrand.Result != ErrandResult.Done || now >= verifyUntil)
+            {
                 StopWith(GoalRun.Text("Changed"));
-            else
-                waitUntil = Environment.TickCount64 + 1300;
+                return;
+            }
+            if (now < waitUntil) return;
+            waitUntil = now + 200;
+            if (!RaceChocobo.IsLoaded) RaceChocobo.RequestIfMissing();
+            if (!GoalRun.Complete(step)) return;
+            verifyUntil = 0;
+            errand = null;
+            waitUntil = now + 1300;
             return;
         }
+        errand = null;
         if (StableErrand.Spent > 0)
         {
             MarkPaid(step);
@@ -347,7 +368,7 @@ internal static class BreedingRun
 
     private static void NextStep()
     {
-        if (!RaceChocobo.IsLoaded || !RaceChocobo.AreBagsLoaded)
+        if (!RaceChocobo.IsLoaded || !(GoalRun.Active && GoalRun.Target.LevelOnly) && !RaceChocobo.AreBagsLoaded)
         {
             if (EzThrottler.Throttle("Saucy.BreedingRun.Request", 5000))
             {
@@ -377,7 +398,8 @@ internal static class BreedingRun
         }
 
         mayBuyFirstForm &= step.Kind == BreedingStepKind.BuyFirstForm;
-        Status = RaceChocobo.Describe(step);
+        Status = GoalRun.Active && step.Kind == BreedingStepKind.BuyPermission
+            ? GoalRun.Text("NeedStock") : RaceChocobo.Describe(step);
         if (step.Kind == BreedingStepKind.Wait)
         {
             if (GoalRun.Active) waitUntil = Environment.TickCount64 + 5000;
@@ -488,7 +510,7 @@ internal static class BreedingRun
         static string Stars(BreedingForm f) => $"sire {string.Join("", f.SireStars ?? [])} dam {string.Join("", f.DamStars ?? [])}";
         if (step.Partner != null && parent != null)
         {
-            var choice = GoalPlanner.Evaluate(parent, step.Partner, new(C.ChocoboRacing.GoalColour));
+            var choice = GoalPlanner.Evaluate(parent, step.Partner, GoalRun.Target);
             Svc.Log.Information($"[ChocoboBreeding] Target slots={parent.SlotKey:X}/{step.Partner.SlotKey:X} colours={parent.Colour}/{step.Partner.Colour} carry={choice?.Carry:F5} stars={choice?.Registered:F5} goal={choice?.Success:F5}");
             return;
         }

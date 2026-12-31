@@ -24,8 +24,20 @@ public unsafe partial class PluginUI
     private static void DrawChocoboBreedingPanel()
     {
         RaceChocobo.RequestIfMissing();
+        if (!GoalRun.Active && (BreedingRun.IsRunning || StableErrand.IsRunning || PermissionDiscard.IsRunning))
+        {
+            if (PermissionDiscard.IsRunning && !BreedingRun.IsRunning) DrawDiscardOldForms();
+            else DrawBreedingSteps();
+            return;
+        }
+
         SaucyTheme.DrawSection(GoalRun.Text("Title"), null, DrawGoalBreeding);
-        if (GoalRun.Active) return;
+        if (!GoalRun.Active)
+            ImGuiLayout.DrawCollapsingSection(GoalRun.Text("Manual"), "ManualBreeding", ImGuiTreeNodeFlags.None, DrawManualBreeding);
+    }
+
+    private static void DrawManualBreeding()
+    {
         SaucyTheme.DrawSection(GamesStrings.NextStep, null, DrawBreedingSteps);
         SaucyTheme.DrawSection(GamesStrings.Options, null, DrawBreedingOptions);
         SaucyTheme.DrawSection(GamesStrings.YourChocobo, null, DrawRaceChocobo);

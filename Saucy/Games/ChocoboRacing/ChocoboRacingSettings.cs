@@ -26,8 +26,9 @@ public class ChocoboRacingSettings
     public bool RetireAutomatically { get; set; }
 
     public byte GoalColour { get; set; }
-    public int GoalCoverLimit { get; set; } = 3;
-    public int GoalBuyLimit { get; set; }
+    public bool GoalRequirePerfect { get; set; }
+    public int GoalCoverLimit { get; set; } = 12;
+    public int GoalBuyLimit { get; set; } = 12;
     public int PermissionsPerPedigree { get; set; } = 10;
     public bool GatesWhileWaiting { get; set; } = true;
     public bool DiscardLeftoverPermissions { get; set; }

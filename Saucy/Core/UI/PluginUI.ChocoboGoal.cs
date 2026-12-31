@@ -1,6 +1,5 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
-using Lumina.Excel.Sheets;
 using Saucy.ChocoboBreeding;
 using Saucy.Resources.Games;
 using System;
@@ -13,192 +12,246 @@ namespace Saucy;
 
 public unsafe partial class PluginUI
 {
-    private static bool showAllBirds, approveCurrent;
-    private static bool knownColours = true;
-    private static GoalPlanner.Board? preview;
-    private static GoalPlanner.Decision? nextBird;
-    private static GoalPlanner.Pair? racerPair;
+    private static bool levelOnly, knownColours, approveCurrent;
     private static long previewAt;
-    private static byte previewColour;
-    private static string? approvedBird;
+    private static ulong previewOwner;
+    private static BreedingForm? previewAdult;
+    private static GoalPlanner.Decision? nextBird;
+    private static int compared;
     private static readonly Vector4 HighlightBird = new(0.55f, 0.91f, 0.72f, 1f);
 
-    private static string ColourLabel(byte stain) => stain != 0
-        ? Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(stain)?.Name.ToString() ?? Text("UnknownColour")
-        : Text("UnknownColour");
+    private static string ColourLabel(byte id) =>
+        RaceChocobo.FeatherColours.FirstOrDefault(c => c.RowId == id) is { RowId: > 0 } dye
+            ? RaceChocobo.FeatherName(dye) : Text("UnknownColour");
+
     private static string BagLabel(BreedingForm f) => f.SlotKey == uint.MaxValue ? Text("Racer") :
         $"{Text("Bag")} {(f.SlotKey >> 16) + 1}-{(f.SlotKey & 65535) + 1:D2}";
-    private static string StockLabel(BreedingForm f) =>
-        $"{(f.Female ? "♀" : "♂")} {BagLabel(f)}  G{f.Pedigree}  {ColourLabel(f.Colour)}  {RaceChocobo.AbilityName(f.Ability)}" +
-        (f.Kind == FormKind.Fledgling ? "" : $"  {Text(f.Kind == FormKind.Permission ? "Permission" : "Retired")} ×{f.Capacity}");
+
+    private static string Money(int mgp, int gil) => $"{mgp:N0} MGP   ·   {gil:N0} {Text("Gil")}";
 
     private static void StockLine(BreedingForm f)
     {
-        ImGui.TextWrapped(StockLabel(f));
+        var type = f.SlotKey == uint.MaxValue || f.Kind == FormKind.Fledgling ? "" :
+            $"  {Text(f.Kind == FormKind.Permission ? "Permission" : "Retired")} ×{f.Capacity}";
+        ImGui.TextWrapped($"{(f.Female ? "♀" : "♂")}  {ColourLabel(f.Colour)}   G{f.Pedigree}   {BagLabel(f)}{type}");
         if (ImGui.IsItemHovered() && f.SireStars != null && f.DamStars != null)
-            ImGui.SetTooltip(string.Join("\n", Enumerable.Range(0, 5)
+            ImGui.SetTooltip(RaceChocobo.AbilityName(f.Ability) + "\n" + string.Join("\n", Enumerable.Range(0, 5)
                 .Select(i => $"{StatName(i)}   ♂ {StarText(f.SireStars[i])}   ♀ {StarText(f.DamStars[i])}")));
     }
 
-    private static string Probability(double value) => value.ToString("0.##%");
-    private static string StatsMissing(int mask) =>
-        string.Join(" / ", Enumerable.Range(0, 5).Where(i => (mask & (1 << i)) != 0).Select(StatName));
+    private static void ResetGoalPreview()
+    {
+        previewAt = 0;
+        approveCurrent = false;
+        SetNotice("");
+    }
 
     private static void DrawGoalBreeding()
     {
         if (GoalRun.Active)
         {
-            ImGui.TextWrapped($"{Text("Available")}   {Text("Covers")} ×{CoversLeft}   {Text("Permits")} ×{PurchasesLeft}");
-            ImGui.TextWrapped(Notice);
+            ImGui.TextColored(HighlightBird, Target.LevelOnly ? Text("OnlyRace") :
+                $"{Text("Breed")}   ·   {(Target.Colour == 0 ? Text("Any") : ColourLabel(Target.Colour))}");
             ImGui.TextWrapped(Loc.T(BreedingRun.Status));
-            if (Widgets.DangerButton($"{GamesStrings.Stop}###StopGoalRun")) BreedingRun.Stop();
+            if (!Target.LevelOnly)
+            {
+                if (GoalRun.Current is { Step.Kind: not BreedingStepKind.Race } current)
+                    DrawGoalCost(current, Target, CoversLeft, PurchasesLeft, running: true);
+                ImGui.TextWrapped($"{Text("Spent")}   {Money(SpentMgp, SpentGil)}");
+                ImGui.TextWrapped($"{Text("Available")}   {Text("Covers")} ×{CoversLeft}   ·   {Text("Permits")} ×{PurchasesLeft}");
+            }
+            if (Widgets.DangerButton($"{GamesStrings.Stop}###StopGoalRun"))
+            {
+                BreedingRun.Stop();
+                SetNotice(Text("StopNotice"));
+            }
             return;
         }
-        if (!RaceChocobo.IsLoaded || !RaceChocobo.AreBagsLoaded)
+
+        if (!RaceChocobo.IsLoaded)
         {
             ImGui.TextDisabled(ChocoboDataMissingText);
             return;
         }
-
-        var forms = RaceChocobo.GetForms();
         var own = RaceChocobo.ReadAdult();
-        var identity = $"{Svc.PlayerState.ContentId}:{own?.Stock.Identity}:{own?.Stock.Colour}:{own?.Stock.Pedigree}";
-        if (identity != approvedBird)
+        if (previewOwner != Svc.PlayerState.ContentId || (own == null) != (previewAdult == null) ||
+            own != null && !GoalPlanner.Same(own.Stock, previewAdult!))
         {
-            approvedBird = identity;
+            if (previewOwner != Svc.PlayerState.ContentId) SetNotice("");
+            previewOwner = Svc.PlayerState.ContentId;
+            previewAdult = own?.Stock;
             approveCurrent = false;
             previewAt = 0;
         }
-        ImGui.TextWrapped(Text("Hint"));
-        if (!string.IsNullOrEmpty(Notice)) ImGui.TextWrapped(Notice);
-        if (own != null)
+
+        Widgets.ComboRow(Text("Mode"), Text(levelOnly ? "OnlyRace" : "Breed"), () =>
         {
-            var actual = own.ActualMask < 0 ? Text("Unknown") :
-                string.Join("   ", Enumerable.Range(0, 5).Select(i => $"{StatName(i)} {((own.ActualMask & 1 << i) != 0 ? "★" : "☆")}"));
-            ImGui.TextWrapped($"{Text("Racer")}   G{own.Stock.Pedigree}  Lv.{own.Rank}  {ColourLabel(own.Stock.Colour)}");
-            ImGui.TextWrapped(actual);
+            if (ImGui.Selectable(Text("Breed"), !levelOnly)) { levelOnly = false; ResetGoalPreview(); }
+            if (ImGui.Selectable(Text("OnlyRace"), levelOnly)) { levelOnly = true; ResetGoalPreview(); }
+        });
+        if (own != null)
+            ImGui.TextWrapped($"{Text("Racer")}   {ColourLabel(own.Stock.Colour)}   G{own.Stock.Pedigree}   Lv.{own.Rank}");
+
+        IReadOnlyList<BreedingForm> forms = !levelOnly && RaceChocobo.AreBagsLoaded ? RaceChocobo.GetForms() : [];
+        if (!levelOnly)
+        {
+            DrawFeatherChoice(forms, own);
+            var perfect = RaceCfg.GoalRequirePerfect;
+            if (Widgets.CheckRow(Text("Perfect"), ref perfect))
+            {
+                RaceCfg.GoalRequirePerfect = perfect;
+                ResetGoalPreview();
+                C.Save();
+            }
         }
+
+        var goal = Configured(levelOnly);
+        var justRace = RaceOnly(goal, own);
+        if (!justRace) DrawGoalLimits();
+        var covers = Math.Clamp(RaceCfg.GoalCoverLimit, 1, MaxCovers);
+        var buys = Math.Clamp(RaceCfg.GoalBuyLimit, 0, MaxPurchases);
+        if (nextBird == null || Environment.TickCount64 >= previewAt)
+        {
+            previewAt = Environment.TickCount64 + 800;
+            // Preview the same plan as the runner. The approval below is deliberately
+            // separate, so the owner can inspect the match and costs before consenting.
+            var board = GoalPlanner.Assess(justRace ? [] : forms, goal);
+            nextBird = GoalPlanner.Next(own, forms, board, goal, DateTime.Now, covers, buys, true);
+            compared = board.Pairs.Count + (own == null || justRace ? 0 :
+                forms.Count(m => GoalPlanner.Evaluate(own.Stock, m, goal) != null));
+        }
+        var blocker = Blocker(goal, own);
+        if (blocker == null && nextBird.Step is { } planned &&
+            GoalPlanner.SlotsNeeded(planned, nextBird.AfterRetirement, own != null) is > 0 and var slots &&
+            !RaceChocobo.HasSpace(slots))
+            blocker = $"{Text("Full")}  (≥ {slots})";
+        ImGui.Separator();
+        if (!string.IsNullOrEmpty(Notice) && Notice != Text(nextBird.Reason.ToString())) ImGui.TextWrapped(Notice);
+        if (blocker != null) SaucyTheme.TextWarningWrapped(blocker);
+        else if (justRace) ImGui.TextWrapped(Text(nextBird.Reason == GoalPlanner.Reason.Finished ? "Finished" : "Hint"));
+        else DrawRecommendation(nextBird, goal);
+
+        if (!justRace && nextBird.Step != null)
+        {
+            DrawGoalCost(nextBird, goal, covers, buys);
+            ImGui.TextWrapped(Text("Consent"));
+            if (own != null) Widgets.CheckRow(Text("Approve"), ref approveCurrent);
+        }
+        var enabled = blocker == null && nextBird.Step != null && (justRace || own == null || approveCurrent);
+        using (ImRaii.Disabled(!enabled))
+        {
+            if (Widgets.PrimaryButton($"{Text(justRace ? "StartRace" : "Start")}###StartGoalRun"))
+            {
+                Begin(goal, own, approveCurrent);
+                approveCurrent = false;
+                previewAt = 0;
+            }
+        }
+    }
+
+    private static void DrawFeatherChoice(IReadOnlyList<BreedingForm> forms, GoalPlanner.Adult? own)
+    {
         var selected = RaceCfg.GoalColour;
         Widgets.ComboRow(Text("Colour"), selected == 0 ? Text("Any") : ColourLabel(selected), () =>
         {
             ImGui.Checkbox($"{Text("Only")}###KnownBirdColours", ref knownColours);
             if (ImGui.Selectable($"{Text("Any")}###AnyBirdColour", selected == 0)) SetColour(0);
-            foreach (var row in Svc.Data.GetExcelSheet<Stain>())
+            foreach (var row in RaceChocobo.FeatherColours)
             {
-                if (row.RowId is 0 or > 255 || row.IsMetallic || row.Name.IsEmpty) continue;
-                var have = forms.Any(f => f.Colour == row.RowId) || own?.Stock.Colour == row.RowId;
+                var have = forms.Any(f => f.Colour == row.RowId && (f.Kind == FormKind.Fledgling || GoalPlanner.CanBreed(f))) ||
+                           own?.Stock.Colour == row.RowId;
                 if (knownColours && !have && selected != row.RowId) continue;
-                if (ImGui.Selectable($"{row.Name}  {(have ? "●" : "")}###GoalBirdColour{row.RowId}", selected == row.RowId))
-                    SetColour((byte)row.RowId);
+                var rgb = row.Color;
+                ImGui.TextColored(new Vector4((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1), "●");
+                ImGui.SameLine();
+                var label = RaceChocobo.FeatherName(row) + (have ? $"    {Text("Owned")}" : "");
+                if (ImGui.Selectable($"{label}###GoalBirdColour{row.RowId}", selected == row.RowId)) SetColour((byte)row.RowId);
             }
         });
-        ImGui.TextWrapped(Text("Inspect"));
-        var covers = Math.Clamp(RaceCfg.GoalCoverLimit, 1, 10);
-        var purchases = Math.Clamp(RaceCfg.GoalBuyLimit, 0, 40);
-        if (Widgets.NumberRow(Text("Covers"), ref covers, 1, 10))
-        {
-            RaceCfg.GoalCoverLimit = Math.Clamp(covers, 1, 10);
-            C.Save();
-            previewAt = 0;
-        }
-        if (Widgets.NumberRow(Text("Permits"), ref purchases, 0, 40))
-        {
-            RaceCfg.GoalBuyLimit = Math.Clamp(purchases, 0, 40);
-            C.Save();
-            previewAt = 0;
-        }
-        var price = 0;
-        var priced = purchases == 0;
-        if (purchases > 0 && StableErrand.TryPermissionPrice(9, false, out var malePrice) &&
-            StableErrand.TryPermissionPrice(9, true, out var femalePrice))
-        {
-            price = Math.Max(malePrice, femalePrice);
-            priced = true;
-        }
-        if (!priced) ImGui.TextWrapped(Text("Unknown"));
-        ImGui.TextWrapped($"{Text("BudgetHint")}  ≤ {covers * RaceChocobo.FeeAt(9):N0} {Text("Gil")}  ·  ≤ {purchases * price:N0} MGP");
-        if (own != null && Widgets.CheckRow(Text("Approve"), ref approveCurrent)) previewAt = 0;
-        var goal = new GoalPlanner.Goal(RaceCfg.GoalColour);
-        if (preview == null || nextBird == null || previewColour != goal.Colour || Environment.TickCount64 >= previewAt)
-        {
-            previewColour = goal.Colour;
-            previewAt = Environment.TickCount64 + 800;
-            preview = GoalPlanner.Assess(forms, goal);
-            racerPair = own == null ? null : GoalPlanner.BestMate(own.Stock, forms, goal);
-            nextBird = GoalPlanner.Next(own, forms, preview, goal, DateTime.Now, covers, purchases, approveCurrent);
-        }
-
-        ImGui.Separator();
-        ImGui.TextWrapped($"{Text("First")}   {Text(nextBird.Reason.ToString())}");
-        if (nextBird.Step is { } action)
-        {
-            ImGui.TextWrapped(RaceChocobo.Describe(action));
-            if (action.Kind == BreedingStepKind.Cover && action.Selected != null && action.Partner != null)
-                ImGui.TextWrapped($"{BagLabel(action.Selected)}  ×  {BagLabel(action.Partner)}");
-        }
-        if (racerPair != null && nextBird.Reason != GoalPlanner.Reason.Finished)
-        {
-            var partner = racerPair.Father.SlotKey == uint.MaxValue ? racerPair.Mother : racerPair.Father;
-            ImGui.TextWrapped($"{Text("Preview")}  G{racerPair.Grade}    {Text("Goal")} {Probability(racerPair.Success)}");
-            StockLine(partner);
-            if (racerPair.Missing != 0) ImGui.TextWrapped($"{Text("Stat")}   {StatsMissing(racerPair.Missing)}");
-        }
-        if (nextBird.Reason == GoalPlanner.Reason.NoGenes)
-            ImGui.TextWrapped($"{Text("Stat")}   {StatsMissing(preview.Missing & ~(own == null ? 0 : GoalPlanner.Mask(own.Stock)))}");
-        var enabled = priced && CanBegin && nextBird.Step != null && (own == null || approveCurrent);
-        if (!CanBegin) ImGui.TextWrapped(Text("Paused"));
-        ImGui.TextWrapped(Text("Consent"));
-        using (ImRaii.Disabled(!enabled || !ImGui.GetIO().KeyCtrl))
-        {
-            if (Widgets.PrimaryButton($"{Text("Start")}###StartGoalRun"))
-            {
-                Begin(approveCurrent);
-                approveCurrent = false;
-                previewAt = 0;
-                return;
-            }
-        }
-
-        ImGui.Checkbox($"{Text("All")}###ShowEveryBreedingPair", ref showAllBirds);
-        var limit = showAllBirds ? int.MaxValue : 5;
-        ImGui.Separator();
-        ImGui.TextUnformatted($"{Text("Best")}  ·  {preview.Pairs.Count}");
-        if (preview.Pairs.Count == 0) ImGui.TextWrapped(Text("NoMate"));
-        var number = 0;
-        foreach (var pair in preview.Pairs.Take(limit))
-        {
-            number++;
-            var heading = $"#{number}   G{pair.Grade}    {Text("Goal")}  {Probability(pair.Success)}";
-            if (number == 1) ImGui.TextColored(HighlightBird, heading);
-            else ImGui.TextWrapped(heading);
-            StockLine(pair.Father);
-            StockLine(pair.Mother);
-            ImGui.TextWrapped($"{Text("Carrier")} {Probability(pair.Carry)}    {Text("Foal")} {Probability(pair.Registered)}");
-            ImGui.TextWrapped($"{Text("Colour")} {Probability(pair.Colour)}    {Text("Burst")} {Probability(pair.Ability)}");
-            if (pair.Missing != 0) ImGui.TextWrapped($"{Text("Stat")}   {StatsMissing(pair.Missing)}");
-            else if (pair.Uses > 1 && covers > 1)
-                ImGui.TextWrapped($"{Text("AtLeast")} ×{Math.Min(covers, pair.Uses)}    {Probability(pair.Any(covers))}");
-            ImGui.Separator();
-        }
-        ImGui.TextUnformatted($"{Text("Young")}  ·  {preview.Youngsters.Count}");
-        foreach (var y in preview.Youngsters.Take(limit))
-        {
-            StockLine(y.Form);
-            var raise = nextBird.Step is { Kind: BreedingStepKind.Register } step && step.Selected?.SlotKey == y.Form.SlotKey;
-            ImGui.TextWrapped($"{Text(raise ? "Raise" : "Protect")}    {Text("Foal")} {Probability(y.Registered)}    {Text("Goal")} {Probability(y.Success)}");
-            if (y.Future is { } p)
-            {
-                var mate = y.Form.Female ? p.Father : p.Mother;
-                ImGui.TextWrapped($"{Text("Future")}   × {BagLabel(mate)}   {Probability(p.Success)}");
-            }
-        }
     }
 
     private static void SetColour(byte id)
     {
         RaceCfg.GoalColour = id;
-        approveCurrent = false;
+        ResetGoalPreview();
         C.Save();
-        previewAt = 0;
+    }
+
+    private static void DrawGoalLimits()
+    {
+        var autoBuy = RaceCfg.GoalBuyLimit > 0;
+        var buyLabel = Text("AutoBuy") + (autoBuy ? $"  ×{Math.Min(MaxPurchases, RaceCfg.GoalBuyLimit)}" : "");
+        if (Widgets.CheckRow(buyLabel, ref autoBuy))
+        {
+            RaceCfg.GoalBuyLimit = autoBuy ? 12 : 0;
+            ResetGoalPreview();
+            C.Save();
+        }
+        ImGuiLayout.DrawCollapsingSection($"{Text("Limits")}   ·   {Text("Covers")} ×{Math.Clamp(RaceCfg.GoalCoverLimit, 1, MaxCovers)}", "GoalLimits", ImGuiTreeNodeFlags.None, () =>
+        {
+            var covers = Math.Clamp(RaceCfg.GoalCoverLimit, 1, MaxCovers);
+            var buys = Math.Clamp(RaceCfg.GoalBuyLimit, 0, MaxPurchases);
+            var changed = Widgets.NumberRow(Text("Covers"), ref covers, 1, MaxCovers);
+            changed |= Widgets.NumberRow(Text("Permits"), ref buys, 0, MaxPurchases);
+            if (!changed) return;
+            RaceCfg.GoalCoverLimit = Math.Clamp(covers, 1, MaxCovers);
+            RaceCfg.GoalBuyLimit = Math.Clamp(buys, 0, MaxPurchases);
+            ResetGoalPreview();
+            C.Save();
+        });
+    }
+
+    private static void DrawRecommendation(GoalPlanner.Decision choice, GoalPlanner.Goal goal)
+    {
+        if (choice.Step == null)
+        {
+            SaucyTheme.TextWarningWrapped(Text(choice.Reason.ToString()));
+            return;
+        }
+        var action = choice.AfterRetirement ?? choice.Step;
+        if (action is { Kind: BreedingStepKind.Cover, Selected: { } a, Partner: { } b } &&
+            GoalPlanner.Evaluate(a, b, goal) is { } pair)
+        {
+            ImGui.TextColored(HighlightBird, $"{Text("Best")}   ·   {Text("PairCount")} {compared} {Text("Pairs")}   →   G{pair.Grade}");
+            StockLine(pair.Father);
+            StockLine(pair.Mother);
+            var odds = pair.Grade == 9 ? $"{Text("Chance")} {pair.Success:0.##%}" : $"{Text("Colour")} {pair.Colour:0.##%}";
+            ImGui.TextWrapped($"{odds}    ·    {Text("Foal")} {pair.Registered:0.##%}");
+            Widgets.HelpMarker(Text("Odds"));
+        }
+        else if (action is { Kind: BreedingStepKind.Register, Selected: { } young })
+        {
+            ImGui.TextColored(HighlightBird, Text("Pick"));
+            StockLine(young);
+            ImGui.TextWrapped($"{Text("Foal")} {GoalPlanner.Registration(young):0.##%}");
+        }
+        var next = choice.Step.Kind is BreedingStepKind.Wait or BreedingStepKind.Collect or BreedingStepKind.Race or BreedingStepKind.Retire
+            ? RaceChocobo.Describe(choice.Step) : Text(choice.Reason.ToString());
+        ImGui.TextWrapped($"{Text("First")}   {next}");
+    }
+
+    private static void DrawGoalCost(GoalPlanner.Decision choice, GoalPlanner.Goal goal, int covers, int buys, bool running = false)
+    {
+        var price = buys == 0 ? 0 : PermitPrice();
+        if (buys > 0 && price <= 0) return;
+        var cost = GoalEstimate.Calculate(choice, goal, covers, buys, price, RaceChocobo.FeeAt);
+        var step = choice.AfterRetirement ?? choice.Step;
+        ImGui.Separator();
+        if (step?.Kind == BreedingStepKind.Cover)
+        {
+            var projected = step.Number < 9 && price > 0 && cost.Mgp == (9 - step.Number) * price;
+            var label = projected ? "PlanCost" : step.Number < 9 ? "Estimate" : cost.Partial ? "GroupEstimate" : "Estimate";
+            ImGui.TextWrapped($"{Text(label)}   {Money(cost.Mgp, cost.Gil)}");
+        }
+        else if (step?.Kind == BreedingStepKind.BuyPermission)
+        {
+            ImGui.TextWrapped($"{Text("NextCost")}   {Money(cost.Mgp, cost.Gil)}   ·   {Text("Recalc")}");
+            if (GoalEstimate.PromotionReference(step, covers, buys, price, RaceChocobo.FeeAt(9)) is { } reference)
+                ImGui.TextWrapped($"{Text("PlanCost")}   {Money(reference.Mgp, reference.Gil)}");
+        }
+        else
+            ImGui.TextWrapped($"{Text("NextCost")}   {Money(0, 0)}   ·   {Text("PendingCost")}");
+        if (!running) ImGui.TextWrapped($"{Text("Cap")}   {Money(cost.MaxMgp, cost.MaxGil)}   ·   {Text("Travel")}");
+        Widgets.HelpMarker($"{Text("BudgetHint")}\n{Text("Later")}");
     }
 }

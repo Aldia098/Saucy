@@ -263,16 +263,17 @@ internal static unsafe class RaceChocobo
         return result;
     }
 
-    public static bool HasSpace()
+    public static bool HasSpace(int required = 1)
     {
-        if (!AreBagsLoaded) return false;
+        if (!AreBagsLoaded || required < 0) return false;
+        if (required == 0) return true;
         foreach (var bag in Bags)
         {
             var container = InventoryManager.Instance()->GetInventoryContainer(bag);
             for (var slot = 0; slot < container->Size; slot++)
             {
                 var entry = container->GetInventorySlot(slot);
-                if (entry != null && entry->GetBaseItemId() == 0) return true;
+                if (entry != null && entry->GetBaseItemId() == 0 && --required == 0) return true;
             }
         }
         return false;
@@ -326,9 +327,21 @@ internal static unsafe class RaceChocobo
         return new(stock, m->Rank, mask);
     }
 
-    private static byte ValidColour(byte stain) =>
-        stain != 0 && Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(stain) is { } row &&
-        !string.IsNullOrWhiteSpace(row.Name.ToString()) ? stain : (byte)0;
+    // The original chocobo palette runs from Snow White to Regal Purple.
+    // Later equipment dyes also have valid names and RGB values in Stain.
+    public static IReadOnlyList<Stain> FeatherColours =>
+        field ??= Svc.Data.GetExcelSheet<Stain>()
+            .Where(row => row.RowId is >= 1 and <= 85 && !string.IsNullOrWhiteSpace(FeatherName(row)))
+            .ToArray();
+
+    // Chocobo labels (Addon 6524, 8364) use Stain column 5, e.g. 陆行鸟黄 for 36.
+    public static string FeatherName(Stain row) =>
+        row.InlineName.IsEmpty ? row.Name.ToString() : row.InlineName.ToString();
+
+    private static HashSet<byte> FeatherColourIds =>
+        field ??= FeatherColours.Select(row => (byte)row.RowId).ToHashSet();
+
+    private static byte ValidColour(byte stain) => FeatherColourIds.Contains(stain) ? stain : (byte)0;
 
     private static BreedingForm ReadForm(InventoryItem* slot, RacingChocoboItem row)
     {

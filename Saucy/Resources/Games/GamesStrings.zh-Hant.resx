@@ -879,7 +879,7 @@
     <value>關閉時，Saucy 會留到比賽最後 20% 再用。</value>
   </data>
   <data name="GoalTitle" xml:space="preserve">
-    <value>目標育種 · 9 級血統</value>
+    <value>自動培養</value>
   </data>
   <data name="GoalPredict" xml:space="preserve">
     <value>預判選路與智慧超級衝刺</value>
@@ -897,46 +897,46 @@
     <value>顏色未確認</value>
   </data>
   <data name="GoalFull" xml:space="preserve">
-    <value>背包沒有空位，已停止。</value>
+    <value>背包空位不足，請為補證、退役和配種留出空間。</value>
   </data>
   <data name="GoalHint" xml:space="preserve">
-    <value>目標是登記後五項全 4★ 的 9 級鳥。羽色從雙親中繼承，機率按各項獨立、等機率估算。</value>
+    <value>只參加比賽，保留目前的賽鳥和所有證書。</value>
   </data>
   <data name="GoalBudgetHint" xml:space="preserve">
-    <value>單次執行上限。配種消耗金幣，可選購買僅限 9 級配種證，傳送費另計。不自動丟證或遺忘技能。</value>
+    <value>按目前配對的成功率、剩餘次數和本次上限估算。買證結果隨機，逐張重算。傳送費另計。</value>
   </data>
   <data name="GoalCovers" xml:space="preserve">
-    <value>配種次數</value>
+    <value>最多配種</value>
   </data>
   <data name="GoalPermits" xml:space="preserve">
-    <value>最多另購證書</value>
+    <value>最多補證</value>
   </data>
   <data name="GoalGil" xml:space="preserve">
     <value>金幣</value>
   </data>
   <data name="GoalApprove" xml:space="preserve">
-    <value>允許當前參賽鳥達到 40 級後退役</value>
+    <value>允許目前的參賽鳥達到 40 級後永久退役</value>
   </data>
   <data name="GoalConsent" xml:space="preserve">
-    <value>按住 Ctrl 點擊啟動。流程中新登記的未達標鳥可自動比賽到 40 級並永久退役，達標後立即停下。</value>
+    <value>未達標的新鳥會在 40 級後永久退役。達標後練到 50 級並保留。</value>
   </data>
   <data name="GoalStart" xml:space="preserve">
-    <value>開始目標育種</value>
+    <value>開始自動培養</value>
   </data>
   <data name="GoalPaused" xml:space="preserve">
-    <value>請在賽場外啟動。需解鎖配種、啟用 MappingTheRealm，並停止其他自動流程。</value>
+    <value>請在賽場外停止其他自動任務後再啟動。</value>
   </data>
   <data name="GoalAvailable" xml:space="preserve">
-    <value>本次剩餘</value>
+    <value>剩餘</value>
   </data>
   <data name="GoalBest" xml:space="preserve">
-    <value>配種推薦</value>
+    <value>本次配對</value>
   </data>
   <data name="GoalYoung" xml:space="preserve">
     <value>幼鳥出賽登記書</value>
   </data>
   <data name="GoalFoal" xml:space="preserve">
-    <value>登記全滿</value>
+    <value>五項全 4★</value>
   </data>
   <data name="GoalFuture" xml:space="preserve">
     <value>練滿退役後最佳一胎</value>
@@ -975,16 +975,16 @@
     <value>登記培養</value>
   </data>
   <data name="GoalReady" xml:space="preserve">
-    <value>選擇當前最佳配對</value>
+    <value>自動配種</value>
   </data>
   <data name="GoalFinished" xml:space="preserve">
-    <value>已達成目標，保留當前參賽鳥。</value>
+    <value>已練到 50 級，保留目前的參賽鳥。</value>
   </data>
   <data name="GoalNoColour" xml:space="preserve">
-    <value>沒有可確認的目標色來源。保留現有證書，請補充目標色證書。</value>
+    <value>尚缺目標羽色，可開啟自動補證或提高補證上限。</value>
   </data>
   <data name="GoalNoMate" xml:space="preserve">
-    <value>缺少可用配對。至少需要一張可用退役證和一張異性證。</value>
+    <value>缺少可繼續提升血統的配對。請檢查退役證、異性配種證和補證上限。</value>
   </data>
   <data name="GoalNoGenes" xml:space="preserve">
     <value>現有種源有屬性完全缺少 4★，需要補充種源。</value>
@@ -1011,7 +1011,7 @@
     <value>等待或領取幼鳥</value>
   </data>
   <data name="GoalNeedStock" xml:space="preserve">
-    <value>購買一張 9 級配種證後重新評估</value>
+    <value>補買一張 9 級配種證，再重新挑選</value>
   </data>
   <data name="GoalChanged" xml:space="preserve">
     <value>操作結果或證書狀態無法確認，已停下，不重複扣費。</value>
@@ -1032,6 +1032,123 @@
     <value>無法確認金幣足夠支付下一次配種，保留目前的參賽鳥。</value>
   </data>
   <data name="GoalOnly" xml:space="preserve">
-    <value>只顯示已有顏色</value>
+    <value>只看已有羽色</value>
+  </data>
+  <data name="GoalMode" xml:space="preserve">
+    <value>培養方式</value>
+  </data>
+  <data name="GoalBreed" xml:space="preserve">
+    <value>指定羽色 · 9 級血統 → 50 級</value>
+  </data>
+  <data name="GoalOnlyRace" xml:space="preserve">
+    <value>只練目前的賽鳥到 50 級</value>
+  </data>
+  <data name="GoalPerfect" xml:space="preserve">
+    <value>同時要求五項全 4★</value>
+  </data>
+  <data name="GoalAutoBuy" xml:space="preserve">
+    <value>缺少合適配對時自動補證</value>
+  </data>
+  <data name="GoalLimits" xml:space="preserve">
+    <value>調整本次上限</value>
+  </data>
+  <data name="GoalManual" xml:space="preserve">
+    <value>手動操作與舊版設定</value>
+  </data>
+  <data name="GoalStartRace" xml:space="preserve">
+    <value>開始練級</value>
+  </data>
+  <data name="GoalOutcome" xml:space="preserve">
+    <value>子代</value>
+  </data>
+  <data name="GoalChance" xml:space="preserve">
+    <value>達標機率</value>
+  </data>
+  <data name="GoalOdds" xml:space="preserve">
+    <value>羽色與各項星級按獨立、等機率繼承估算。</value>
+  </data>
+  <data name="GoalLevel" xml:space="preserve">
+    <value>自動比賽到 50 級</value>
+  </data>
+  <data name="GoalNoRacer" xml:space="preserve">
+    <value>請先登記一隻參賽鳥。</value>
+  </data>
+  <data name="GoalNav" xml:space="preserve">
+    <value>自動跑腿需要啟用 MappingTheRealm。</value>
+  </data>
+  <data name="GoalInvalid" xml:space="preserve">
+    <value>此羽色不在賽鳥色表內，請重新選擇。</value>
+  </data>
+  <data name="GoalPrice" xml:space="preserve">
+    <value>暫時無法核對價格，已暫停。</value>
+  </data>
+  <data name="GoalEstimate" xml:space="preserve">
+    <value>預計消耗</value>
+  </data>
+  <data name="GoalGroupEstimate" xml:space="preserve">
+    <value>本組預計</value>
+  </data>
+  <data name="GoalLater" xml:space="preserve">
+    <value>後續每代按補一張 9 級證並配一次估算。</value>
+  </data>
+  <data name="GoalNextCost" xml:space="preserve">
+    <value>下步費用</value>
+  </data>
+  <data name="GoalPendingCost" xml:space="preserve">
+    <value>領鳥或登記後重算</value>
+  </data>
+  <data name="GoalCap" xml:space="preserve">
+    <value>本次上限</value>
+  </data>
+  <data name="GoalTravel" xml:space="preserve">
+    <value>不含傳送</value>
+  </data>
+  <data name="GoalSpent" xml:space="preserve">
+    <value>已用</value>
+  </data>
+  <data name="GoalOwned" xml:space="preserve">
+    <value>背包已有</value>
+  </data>
+  <data name="GoalConfirmed" xml:space="preserve">
+    <value>目標已達成</value>
+  </data>
+  <data name="GoalPlanCost" xml:space="preserve">
+    <value>順利升至 9 級血統參考</value>
+  </data>
+  <data name="GoalPairCount" xml:space="preserve">
+    <value>已比較</value>
+  </data>
+  <data name="GoalPairs" xml:space="preserve">
+    <value>組</value>
+  </data>
+  <data name="GoalUnavailable" xml:space="preserve">
+    <value>暫無可執行的配對</value>
+  </data>
+  <data name="GoalRecalc" xml:space="preserve">
+    <value>買證後重算</value>
+  </data>
+  <data name="GoalNoSpend" xml:space="preserve">
+    <value>無需購買或配種</value>
+  </data>
+  <data name="GoalStopNotice" xml:space="preserve">
+    <value>已停止自動培養。</value>
+  </data>
+  <data name="GoalBirth" xml:space="preserve">
+    <value>已有幼鳥</value>
+  </data>
+  <data name="GoalPick" xml:space="preserve">
+    <value>自動登記</value>
+  </data>
+  <data name="GoalTarget" xml:space="preserve">
+    <value>目標</value>
+  </data>
+  <data name="GoalStock" xml:space="preserve">
+    <value>證書</value>
+  </data>
+  <data name="GoalReadyAt" xml:space="preserve">
+    <value>可領取時間</value>
+  </data>
+  <data name="GoalRunMoney" xml:space="preserve">
+    <value>費用明細</value>
   </data>
 </root>
