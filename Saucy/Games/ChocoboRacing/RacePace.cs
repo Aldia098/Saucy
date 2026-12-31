@@ -224,6 +224,7 @@ internal struct CourseSpeed
     private float x, z;
     private bool valid;
     public float Value { get; private set; }
+    public bool Measured { get; private set; }
 
     public float Update(long now, float px, float pz)
     {
@@ -234,6 +235,7 @@ internal struct CourseSpeed
             at = now;
             x = px;
             z = pz;
+            Measured = false;
             return Value = 12;
         }
         if (dt < 0.085f) return Value;
@@ -244,7 +246,12 @@ internal struct CourseSpeed
         z = pz;
         at = now;
         if (speed is > 0.6f and < 35f)
-            Value += (speed - Value) * (speed > Value ? 0.62f : 0.48f);
+        {
+            // Seed the filter from real displacement. The fallback is for
+            // planning only, never evidence of speed loss at the starting gate.
+            Value = Measured ? Value + (speed - Value) * (speed > Value ? 0.62f : 0.48f) : speed;
+            Measured = true;
+        }
         return Value;
     }
 }

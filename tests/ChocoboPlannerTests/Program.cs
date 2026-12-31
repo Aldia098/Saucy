@@ -153,6 +153,26 @@ try
     Check(Lead()==5, "different layer within a division");
     ChocoboRaceCofferTrial.SetCourse(level220,"A");
     Check(Lead()>5 && ChocoboRaceCofferTrial.SpotCount==2, "reload same division and layer");
+    Check(!ChocoboRaceCofferTrial.CanSettle(77.69f,100) && !ChocoboRaceCofferTrial.CanSettle(4,1) &&
+        ChocoboRaceCofferTrial.CanSettle(4,2) && ChocoboRaceCofferTrial.CanSettle(-1.6f,0), "require nearby pickup evidence");
+    void Frame(float? gap,byte held=0)
+    {
+        ChocoboRaceCofferTrial.BeginFrame();
+        if (gap is { } distance)
+        {
+            ChocoboRaceCofferTrial.Note(1,2005025,4,distance,14,20,40,"jump");
+            ChocoboRaceCofferTrial.NoteChosen(1);
+        }
+        ChocoboRaceCofferTrial.FinishFrame(390,held,4,true);
+    }
+    Frame(77.69f);
+    Frame(null);
+    Frame(null);
+    Check(ChocoboRaceCofferTrial.Describe(390,2005025,20,40)=="none","distant object not settled as a miss");
+    Frame(80.46f);
+    Frame(6.1f);
+    Frame(4,9);
+    Check(ChocoboRaceCofferTrial.Describe(390,2005025,20,40).Contains("jump=1.0/1.0"), "returned coffer counted once");
 }
 finally
 {
@@ -261,6 +281,54 @@ foreach (var hz in new[]{30,60,144})
     pace.Reset();
     Check(!Cruise(9*hz,9.1f).Push && pace.RecoveryCount==0, "reset speed reference between races");
 }
+// The countdown may arm the next input, but only the same active race can
+// consume it. A fresh session, a long pause, or manual control wins.
+var launch = new RaceStart();
+Check(!launch.CanStart(123,100,true,true,false), "unarmed start");
+launch.Prepare(123,100);
+Check(!launch.CanStart(123,120,false,true,false), "never accelerate in countdown");
+Check(!launch.CanStart(123,120,true,false,false) && !launch.CanStart(123,120,true,true,true), "wait for racers and respect manual input");
+Check(!launch.CanStart(456,120,true,true,false) && !launch.CanStart(123,500,true,true,false), "different or stale countdown");
+Check(launch.CanStart(123,125,true,true,false), "first racing input");
+launch.Requested(125,true);
+launch.Requested(150,false);
+Check(!launch.CanStart(123,175,true,true,false) && launch.FirstInput && launch.RequestedAt==125, "one launch per race");
+
+foreach (var hz in new[]{30,60,144})
+{
+    var gate = new RaceStart();
+    var unlockedAt = 0L;
+    for (var i=0;i<4*hz;i++)
+    {
+        var t = i*1000L/hz;
+        var open = gate.CanSteer(t,t<3000?0:2,true,6,7,6.05f,1.7f,5);
+        if (open && unlockedAt==0) unlockedAt=t;
+    }
+    Check(unlockedAt is >=3160 and <3200, $"stable opening lanes at {hz} FPS");
+    Check(!gate.CanSteer(4000,2,true,3,7,3,1.7f,5), "discard a lane projection jump");
+    Check(!gate.CanSteer(4100,2,false,3,7,3,.4f,5), "collapsed lanes");
+    Check(!gate.CanSteer(4200,2,true,3,7,3,1.7f,0), "staggered lane endpoints");
+    Check(!gate.CanSteer(4300,2,true,3,7,float.NaN,1.7f,7), "nonfinite lane");
+    Check(!gate.CanSteer(4400,2,true,3,7,6,1.7f,7), "mismatched nearest lane");
+    Check(!gate.CanSteer(4500,98,true,3,7,3,1.7f,7), "no early steering at finish");
+}
+var pack = new StartTraffic();
+Check(!pack.Blocks(0,3,.2f) && !pack.Blocks(210,3.8f,.2f), "let faster starters pull away");
+Check(pack.Blocks(420,3.05f,.3f) && pack.Blocks(450,2.9f,.25f), "closing on same-lane rival");
+Check(!pack.Blocks(470,2.8f,1.6f) && !pack.Blocks(480,2.8f,.3f), "side lane is clear");
+Check(pack.Blocks(700,2.8f,.3f) && !pack.Blocks(1400,2.6f,.3f), "close obstruction and sample expiry");
+Check(!pack.Blocks(1600,0,.1f) && !pack.Blocks(1850,6,.3f), "overlapping slot cannot force a pass");
+var startSpeed = new CourseSpeed();
+startSpeed.Update(0,0,0);
+Check(!startSpeed.Measured && Math.Abs(startSpeed.Update(100,.65f,0)-6.5f)<.01f && startSpeed.Measured,
+    "initial planning speed is no evidence of a collision");
+startSpeed.Update(1000,40,0);
+Check(!startSpeed.Measured, "invalidate interrupted speed samples");
+pace.Reset();
+foreach (var (t,progress,stamina,speed) in new[]{(0,0f,100f,0f),(540,0f,100f,6.8f),(3040,2f,98.4f,11.6f),
+    (6045,4.7f,95.7f,14.3f),(9044,7.8f,91.8f,14.1f)})
+    Check(pace.Update(progress,stamina,t,false,false,false,false,true,speed:speed) is {Push:true,Brake:false,Super:false},
+        "maintain ordinary acceleration through the opening");
 var motion = new LateralMotion();
 float prediction = 0;
 for(var i=0; i<100; i++) prediction = motion.Predict(10*i,1+i/100f,1);

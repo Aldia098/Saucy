@@ -399,6 +399,11 @@ internal static class ChocoboRaceCofferTrial
         }
     }
 
+    // A course projection can lose a distant coffer temporarily. Only a
+    // recent observation in pickup range can prove a pickup or a miss.
+    public static bool NearPickup(float gap) => gap is >= -4 and <= 10;
+    public static bool CanSettle(float gap, int unseen) => NearPickup(gap) && (gap <= -1.2f || unseen >= 2);
+
     // Count a coffer try only after the approach ends, and only when the chocobo finished within 1 lane.
     // A hazard jump does not enter this path.
     public static void FinishFrame(uint territory, byte held, float ourLateral, bool learning)
@@ -409,7 +414,7 @@ internal static class ChocoboRaceCofferTrial
             var bestGap = float.MaxValue;
             foreach (var live in LiveCoffers.Values)
             {
-                if (live.Done || !live.Chosen)
+                if (live.Done || !live.Chosen || !NearPickup(live.Gap) || live.Unseen >= 2)
                 {
                     continue;
                 }
@@ -441,7 +446,7 @@ internal static class ChocoboRaceCofferTrial
                 live.Unseen++;
             }
 
-            if (!live.Chosen || (live.Gap > -1.2f && live.Unseen < 2))
+            if (!live.Chosen || !CanSettle(live.Gap, live.Unseen))
             {
                 continue;
             }

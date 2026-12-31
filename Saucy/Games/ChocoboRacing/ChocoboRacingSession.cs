@@ -241,6 +241,8 @@ internal static unsafe class ChocoboRacingSession
         else
         {
             ChocoboRaceDriver.Release();
+            if (state == RaceChocoboDirector.RaceState.Countdown)
+                ChocoboRaceDriver.PrepareStart();
             Status = "Waiting for the race to start";
         }
 
