@@ -7,12 +7,31 @@ using System.Text.Json.Serialization;
 
 namespace Saucy.ChocoboRacing;
 
+// Normal races can share a physical layer across several rating divisions.
+// Challenges and open races can also have distinct rows in the same division.
+internal readonly record struct RaceDivision(uint RaceId, uint RankId, int Minimum, int Maximum)
+{
+    // Only named, bounded rows describe ordinary rating divisions. Other
+    // rows can overlap those ranges and are selected by event ID alone.
+    public static RaceDivision FromRating(int rating, IEnumerable<RaceDivision> normal)
+    {
+        if (rating <= 0) return default;
+        foreach (var division in normal)
+            if (division.Minimum > 0 && rating >= division.Minimum && rating <= division.Maximum)
+                return division;
+        return default;
+    }
+
+    public string Key(string? layer) => RaceId == 0 && RankId == 0 && string.IsNullOrEmpty(layer)
+        ? "" : $"{RaceId}/{RankId}/{layer ?? "-"}";
+}
+
 // Learns coffer jumps, panel trigger size, and boost-panel pickups from clean race evidence.
 // Defaults are the v2.3.0.11 rules. Learned values blend in as tries accumulate and stay inside safe limits.
 // A red or purple panel never gets a smaller safe zone than the default, and a few clean passes cannot shrink it.
 internal static class ChocoboRaceCofferTrial
 {
-    public const int FileVersion = 2;
+    public const int FileVersion = 3;
     public const string FileName = "ChocoboRaceLearn.json";
 
     private const float Decay = 0.92f;
@@ -31,6 +50,8 @@ internal static class ChocoboRaceCofferTrial
     public sealed class Spot
     {
         public uint Territory { get; set; }
+        // Pre-v3 samples have no division. Retain them on disk without guessing a division.
+        public string Course { get; set; } = "";
         public uint DataId { get; set; }
         public float X { get; set; }
         public float Z { get; set; }
@@ -117,6 +138,7 @@ internal static class ChocoboRaceCofferTrial
     private static float lastStamina = -1f;
     private static uint lastFlags;
     private static uint raceTerritory;
+    public static string CourseKey { get; private set; } = "";
     private static int races;
     private static int raceSerial;
     private static int updatedThisRace;
@@ -227,6 +249,7 @@ internal static class ChocoboRaceCofferTrial
     public static void BeginRace(uint territory, bool learning)
     {
         raceTerritory = territory;
+        CourseKey = "";
         LiveCoffers.Clear();
         LivePanels.Clear();
         Monsters.Clear();
@@ -243,6 +266,16 @@ internal static class ChocoboRaceCofferTrial
         {
             raceSerial++;
         }
+    }
+
+    public static void SetCourse(RaceDivision division, string? layer)
+    {
+        var key = division.Key(layer);
+        if (key == CourseKey) return;
+        CourseKey = key;
+        // The layer can become visible a few frames after the starting signal.
+        foreach (var live in LiveCoffers.Values)
+            if (!live.Jumped) live.TakeoffChosen = false;
     }
 
     public static void EndRace(bool learning)
@@ -1158,8 +1191,8 @@ internal static class ChocoboRaceCofferTrial
     {
         if (!TrySpot(territory, dataId, x, z, out var spot))
         {
-            spot = new Spot { Territory = territory, DataId = dataId, X = x, Z = z, Kind = kind };
-            Spots.Add(spot);
+            spot = new Spot { Territory = territory, Course = CourseKey, DataId = dataId, X = x, Z = z, Kind = kind };
+            if (CourseKey.Length != 0) Spots.Add(spot);
         }
 
         if (spot.LastDecayRace != raceSerial)
@@ -1174,10 +1207,11 @@ internal static class ChocoboRaceCofferTrial
     private static bool TrySpot(uint territory, uint dataId, float x, float z, out Spot spot)
     {
         spot = null!;
+        if (CourseKey.Length == 0) return false;
         var best = SpotMatch;
         foreach (var candidate in Spots)
         {
-            if (candidate.Territory != territory || candidate.DataId != dataId)
+            if (candidate.Territory != territory || candidate.DataId != dataId || candidate.Course != CourseKey)
             {
                 continue;
             }

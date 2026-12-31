@@ -1,4 +1,5 @@
 using ECommons;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.GoldSaucer;
 using Lumina.Data.Files;
 using Lumina.Data.Parsing.Layer;
@@ -29,6 +30,7 @@ internal static unsafe class ChocoboRaceCourse
     private static readonly Dictionary<uint, List<Course>> Courses = [];
     private static (nint Director, uint RaceId, uint Territory) raceKey;
     private static Course? current;
+    private static RaceDivision division;
     private static List<List<Vector3>>? currentLanes;
     private static Vector3? lastPosition;
     private static long nextIdentifyAt;
@@ -39,6 +41,7 @@ internal static unsafe class ChocoboRaceCourse
     {
         raceKey = default;
         current = null;
+        division = default;
         currentLanes = null;
         lastPosition = null;
         nextIdentifyAt = 0;
@@ -52,6 +55,8 @@ internal static unsafe class ChocoboRaceCourse
         {
             Reset();
             raceKey = key;
+            division = ReadDivision(director->ChocoboRaceId);
+            SetCourse();
         }
 
         if (current == null && Environment.TickCount64 >= nextIdentifyAt)
@@ -59,6 +64,7 @@ internal static unsafe class ChocoboRaceCourse
             nextIdentifyAt = Environment.TickCount64 + 500;
             if (Identify(territory, lanes))
             {
+                SetCourse();
                 SyncWithProgress(director->Progress, force: true);
             }
         }
@@ -70,6 +76,37 @@ internal static unsafe class ChocoboRaceCourse
         }
 
         lastPosition = position;
+    }
+
+    private static RaceDivision ReadDivision(uint id)
+    {
+        try
+        {
+            // The actual event takes precedence over the bird's rating, including
+            // unrestricted races and challenges that have no normal rating range.
+            var ranks = Svc.Data.GetExcelSheet<ChocoboRaceRank>();
+            var rankId = Svc.Data.GetExcelSheet<ChocoboRace>().GetRowOrDefault(id)?.ChocoboRaceRank.RowId ?? 0;
+            if (rankId != 0 && ranks.GetRowOrDefault(rankId) is { } rank)
+                return new(id, rankId, rank.RatingMin, rank.RatingMax);
+
+            var manager = RaceChocoboManager.Instance();
+            if (manager != null && manager->State == RaceChocoboManager.RaceChocoboState.Loaded)
+            {
+                return RaceDivision.FromRating(manager->GetRating(), ranks.Where(row => row.Name.RowId != 0)
+                    .Select(row => new RaceDivision(0, row.RowId, row.RatingMin, row.RatingMax)));
+            }
+        }
+        catch (Exception ex)
+        {
+            Svc.Log.Debug($"[ChocoboRacing] Could not resolve race division {id}: {ex.Message}");
+        }
+        return default;
+    }
+
+    private static void SetCourse()
+    {
+        ChocoboRaceCofferTrial.SetCourse(division, current?.Name);
+        ChocoboRaceDiag.Course(division, current?.Name);
     }
 
     // Corrects the gate count from race progress when the course was found late or crossings were missed.

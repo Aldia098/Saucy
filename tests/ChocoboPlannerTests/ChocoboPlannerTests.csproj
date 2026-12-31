@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Saucy/Games/ChocoboRacing/ChocoboRaceCofferTrial.cs" />
     <Compile Include="../../Saucy/Games/ChocoboRacing/RacePace.cs" />
     <Compile Include="../../Saucy/Games/ChocoboRacing/RaceRoute.cs" />
     <Compile Include="../../Saucy/Games/ChocoboBreeding/ChocoboBreedingPlan.cs" />
