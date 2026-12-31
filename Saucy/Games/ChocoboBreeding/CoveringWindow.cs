@@ -17,11 +17,13 @@ internal static unsafe class CoveringWindow
     private const int MenuStride = 8;
 
     private static int picked;
+    private static bool selectionSent;
 
     public static bool HasCommenced { get; private set; }
 
     public static void Reset()
     {
+        selectionSent = false;
         picked = 0;
         HasCommenced = false;
     }
@@ -30,19 +32,22 @@ internal static unsafe class CoveringWindow
     {
         if (!TryGetAddonByName<AtkUnitBase>("ChocoboBreedCoupling", out var window) || !IsAddonReady(window))
         {
-            Reset();
+            // The coupling addon can close before the confirmation prompt appears.
+            if (cover.Selected == null || !HasCommenced) Reset();
             return false;
         }
+        if (HasCommenced && cover.Selected != null) return true;
 
         if (!EzThrottler.Throttle("Saucy.Stable.Cover", 1000) ||
-            !RaceChocobo.TryFindSlotKey(cover.FormId, out var parent) || !RaceChocobo.TryFindSlotKey(cover.MateId, cover.MateSlot, out var mate))
+            !RaceChocobo.TryResolve(cover.FormId, 0, cover.Selected, out var parent) ||
+            !RaceChocobo.TryResolve(cover.MateId, cover.MateSlot, cover.Partner, out var mate))
         {
             return true;
         }
 
         if (TryGetAddonByName<AtkUnitBase>("ContextIconMenu", out var menu) && IsAddonReady(menu) && menu->IsVisible)
         {
-            PickFromMenu(menu, picked == 0 ? parent : mate);
+            if (PickFromMenu(menu, picked == 0 ? parent : mate)) selectionSent = true;
             return true;
         }
 
@@ -52,9 +57,10 @@ internal static unsafe class CoveringWindow
         }
 
         var current = window->AtkValues[PickedSlot];
-        if (picked < 2 && current.Type == AtkValueType.UInt && current.UInt == (picked == 0 ? parent : mate))
+        if (picked < 2 && (cover.Selected == null || selectionSent) && current.Type == AtkValueType.UInt && current.UInt == (picked == 0 ? parent : mate))
         {
             picked++;
+            selectionSent = false;
         }
 
         if (picked < 2)
@@ -71,11 +77,11 @@ internal static unsafe class CoveringWindow
         return true;
     }
 
-    private static void PickFromMenu(AtkUnitBase* menu, uint wanted)
+    private static bool PickFromMenu(AtkUnitBase* menu, uint wanted)
     {
         if (menu->AtkValuesCount <= MenuCount)
         {
-            return;
+            return false;
         }
 
         var count = menu->AtkValues[MenuCount].UInt;
@@ -84,8 +90,9 @@ internal static unsafe class CoveringWindow
             if (menu->AtkValues[MenuFirstSlot + (i * MenuStride)].UInt == wanted)
             {
                 Callback.Fire(menu, true, 0, i);
-                return;
+                return true;
             }
         }
+        return false;
     }
 }

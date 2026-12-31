@@ -1004,4 +1004,160 @@
   <data name="ShowSteeringOverlayHelp" xml:space="preserve">
     <value>绘制前方赛道、转向目标、此刻松手后陆行鸟会停在哪里，以及已选中的面板或宝箱。仅在调试界面开启时显示。</value>
   </data>
+  <data name="GoalTitle" xml:space="preserve">
+    <value>目标育种 · 9 级血统</value>
+  </data>
+  <data name="GoalPredict" xml:space="preserve">
+    <value>预判选路与智能超级冲刺</value>
+  </data>
+  <data name="GoalPredictHelp" xml:space="preserve">
+    <value>预判连续转向、移动怪和跳跃时机，按距离与体力决定超级冲刺。建议同时开启动态体力管理，关闭本项可切回旧版。</value>
+  </data>
+  <data name="GoalColour" xml:space="preserve">
+    <value>目标羽色</value>
+  </data>
+  <data name="GoalAny" xml:space="preserve">
+    <value>不限颜色</value>
+  </data>
+  <data name="GoalUnknownColour" xml:space="preserve">
+    <value>颜色未确认</value>
+  </data>
+  <data name="GoalFull" xml:space="preserve">
+    <value>背包没有空位，已停止。</value>
+  </data>
+  <data name="GoalHint" xml:space="preserve">
+    <value>目标是登记后五项全 4★ 的 9 级鸟。羽色从双亲中继承，概率按各项独立、等概率估算。</value>
+  </data>
+  <data name="GoalBudgetHint" xml:space="preserve">
+    <value>单次运行上限。配种消耗金币，可选购买仅限 9 级配种证，传送费另计。不自动丢证或遗忘技能。</value>
+  </data>
+  <data name="GoalCovers" xml:space="preserve">
+    <value>配种次数</value>
+  </data>
+  <data name="GoalPermits" xml:space="preserve">
+    <value>最多另购证书</value>
+  </data>
+  <data name="GoalGil" xml:space="preserve">
+    <value>金币</value>
+  </data>
+  <data name="GoalApprove" xml:space="preserve">
+    <value>允许当前参赛鸟达到 40 级后退役</value>
+  </data>
+  <data name="GoalConsent" xml:space="preserve">
+    <value>按住 Ctrl 点击启动。流程中新登记的未达标鸟可自动比赛到 40 级并永久退役，达标后立即停下。</value>
+  </data>
+  <data name="GoalStart" xml:space="preserve">
+    <value>开始目标育种</value>
+  </data>
+  <data name="GoalPaused" xml:space="preserve">
+    <value>请在赛场外启动。需解锁配种、启用 MappingTheRealm，并停止其他自动流程。</value>
+  </data>
+  <data name="GoalAvailable" xml:space="preserve">
+    <value>本次剩余</value>
+  </data>
+  <data name="GoalBest" xml:space="preserve">
+    <value>配种推荐</value>
+  </data>
+  <data name="GoalYoung" xml:space="preserve">
+    <value>幼鸟出赛登记书</value>
+  </data>
+  <data name="GoalFoal" xml:space="preserve">
+    <value>登记全满</value>
+  </data>
+  <data name="GoalFuture" xml:space="preserve">
+    <value>练满退役后最佳一胎</value>
+  </data>
+  <data name="GoalAll" xml:space="preserve">
+    <value>显示全部候选</value>
+  </data>
+  <data name="GoalStat" xml:space="preserve">
+    <value>缺 4★ 的项目</value>
+  </data>
+  <data name="GoalBag" xml:space="preserve">
+    <value>背包</value>
+  </data>
+  <data name="GoalRetired" xml:space="preserve">
+    <value>退役</value>
+  </data>
+  <data name="GoalPermission" xml:space="preserve">
+    <value>配种</value>
+  </data>
+  <data name="GoalCarrier" xml:space="preserve">
+    <value>五项带满星</value>
+  </data>
+  <data name="GoalGoal" xml:space="preserve">
+    <value>9 级全满且命中羽色</value>
+  </data>
+  <data name="GoalBurst" xml:space="preserve">
+    <value>超级冲刺</value>
+  </data>
+  <data name="GoalAtLeast" xml:space="preserve">
+    <value>至少一次达标</value>
+  </data>
+  <data name="GoalProtect" xml:space="preserve">
+    <value>留存</value>
+  </data>
+  <data name="GoalRaise" xml:space="preserve">
+    <value>登记培养</value>
+  </data>
+  <data name="GoalReady" xml:space="preserve">
+    <value>选择当前最佳配对</value>
+  </data>
+  <data name="GoalFinished" xml:space="preserve">
+    <value>已达成目标，保留当前参赛鸟。</value>
+  </data>
+  <data name="GoalNoColour" xml:space="preserve">
+    <value>没有可确认的目标色来源。保留现有证书，请补充目标色证书。</value>
+  </data>
+  <data name="GoalNoMate" xml:space="preserve">
+    <value>缺少可用配对。至少需要一张可用退役证和一张异性证。</value>
+  </data>
+  <data name="GoalNoGenes" xml:space="preserve">
+    <value>现有种源有属性完全缺少 4★，需要补充种源。</value>
+  </data>
+  <data name="GoalBudget" xml:space="preserve">
+    <value>达到本次上限，剩余证书全部保留。</value>
+  </data>
+  <data name="GoalProtected" xml:space="preserve">
+    <value>当前参赛鸟受保护</value>
+  </data>
+  <data name="GoalUnknown" xml:space="preserve">
+    <value>无法核对当前鸟或背包数据，暂停操作。</value>
+  </data>
+  <data name="GoalGrowing" xml:space="preserve">
+    <value>培养至 40 级后退役</value>
+  </data>
+  <data name="GoalImprove" xml:space="preserve">
+    <value>登记培养，为下一代改善配对</value>
+  </data>
+  <data name="GoalTryRoll" xml:space="preserve">
+    <value>登记当前最有希望的幼鸟</value>
+  </data>
+  <data name="GoalPending" xml:space="preserve">
+    <value>等待或领取幼鸟</value>
+  </data>
+  <data name="GoalNeedStock" xml:space="preserve">
+    <value>购买一张 9 级配种证后重新评估</value>
+  </data>
+  <data name="GoalChanged" xml:space="preserve">
+    <value>操作结果或证书状态无法确认，已停下，不重复扣费。</value>
+  </data>
+  <data name="GoalInspect" xml:space="preserve">
+    <value>启动前请对照游戏提示检查证书羽色。列表来自染剂表，部分颜色无法通过赛鸟获得。</value>
+  </data>
+  <data name="GoalRacer" xml:space="preserve">
+    <value>当前参赛鸟</value>
+  </data>
+  <data name="GoalFirst" xml:space="preserve">
+    <value>下一步</value>
+  </data>
+  <data name="GoalPreview" xml:space="preserve">
+    <value>退役后预计配对</value>
+  </data>
+  <data name="GoalFunds" xml:space="preserve">
+    <value>无法确认金币足够支付下一次配种，保留当前参赛鸟。</value>
+  </data>
+  <data name="GoalOnly" xml:space="preserve">
+    <value>只显示已有颜色</value>
+  </data>
 </root>

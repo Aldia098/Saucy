@@ -234,6 +234,13 @@ public partial class PluginUI
 
     private static void DrawChocoboRacePacing()
     {
+        var predictive = RaceCfg.UsePredictiveDriver;
+        if (Widgets.CheckRow(ChocoboBreeding.GoalRun.Text("Predict"), ref predictive, ChocoboBreeding.GoalRun.Text("PredictHelp")))
+        {
+            RaceCfg.UsePredictiveDriver = predictive;
+            C.Save();
+        }
+
         var dynamicStamina = RaceCfg.DynamicStaminaManagement;
         if (Widgets.CheckRow(GamesStrings.DynamicStaminaManagement, ref dynamicStamina, GamesStrings.DynamicStaminaManagementHelp))
         {

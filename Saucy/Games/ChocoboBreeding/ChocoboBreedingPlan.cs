@@ -59,7 +59,9 @@ internal sealed record BreedingForm(
     DateTime ReadyAt = default,
     int[]? SireStars = null,
     int[]? DamStars = null,
-    uint SlotKey = 0);
+    uint SlotKey = 0,
+    byte Colour = 0,
+    uint Identity = 0);
 
 internal sealed record OwnChocobo(int Rank, int Pedigree, int Sessions, bool NeedsDressage, bool LearnedDressage, byte AbilityToUnlearn = 0);
 
@@ -70,7 +72,9 @@ internal sealed record BreedingStep(
     int Number = 0,
     bool Female = false,
     DateTime At = default,
-    uint MateSlot = 0);
+    uint MateSlot = 0,
+    BreedingForm? Selected = null,
+    BreedingForm? Partner = null);
 
 internal static class ChocoboBreedingPlan
 {

@@ -23,7 +23,7 @@ namespace Saucy.ChocoboRacing;
 // Steering, acceleration and item use from Chocoholic by kawaii.
 // While driving, the race reads the same movement keys a player presses. HandleInput is left intact:
 // jump is read by the chocobo movement code outside that step, and a one-shot race command never reaches it.
-internal static unsafe class ChocoboRaceDriver
+internal static unsafe partial class ChocoboRaceDriver
 {
     private enum Command
     {
@@ -212,11 +212,13 @@ internal static unsafe class ChocoboRaceDriver
         var hasRacer = ChocoboRaceReader.TryGetLocalRacer(out var racer);
         if (hasRacer && racer.HasFinished)
         {
+            ChocoboRaceDiag.FinishReading(ChocoboRaceReader.GetStaminaPercent(racer));
             ChocoboRaceDiag.Tick();
             Release();
             return;
         }
 
+        if (hasRacer && Cfg.UsePredictiveDriver) UpdatePace(director, racer);
         var commands = new HashSet<Command>();
         if (hasRacer && ShouldSprint(racer))
         {
@@ -315,6 +317,7 @@ internal static unsafe class ChocoboRaceDriver
         raceSpeed = 12f;
         peakSpeed = 12f;
         HazardMotion.Clear();
+        ResetPlanner();
         StopSteering();
     }
 
@@ -580,7 +583,7 @@ internal static unsafe class ChocoboRaceDriver
 
     // Pacing from wahcobo by wah. Dynamic mode replaces the fixed final-sprint percentage.
     private static bool ShouldSprint(RaceChocoboDirector.Racer racer) =>
-        Cfg.DynamicStaminaManagement ? ShouldSprintDynamic(racer) : ShouldSprintFixed(racer);
+        Cfg.DynamicStaminaManagement ? Cfg.UsePredictiveDriver ? Pace.Current.Push : ShouldSprintDynamic(racer) : ShouldSprintFixed(racer);
 
     private static bool ShouldSprintFixed(RaceChocoboDirector.Racer racer)
     {
@@ -645,6 +648,7 @@ internal static unsafe class ChocoboRaceDriver
 
     private static bool ShouldBrake(RaceChocoboDirector.Racer racer)
     {
+        if (Cfg.UsePredictiveDriver && Cfg.DynamicStaminaManagement) return Pace.Current.Brake;
         if (!Cfg.DynamicStaminaManagement || StaminaIsFree(racer) || !IsLathered(racer))
         {
             return false;
@@ -666,6 +670,14 @@ internal static unsafe class ChocoboRaceDriver
     {
         var now = Environment.TickCount64;
         var position = Player.Position;
+        if (Cfg.UsePredictiveDriver)
+        {
+            raceSpeed = SpeedWindow.Update(now, position.X, position.Z);
+            peakSpeed = Math.Max(raceSpeed, peakSpeed - 10f * Math.Max(0, now - lastSpeedAt) / 1000f);
+            lastSpeedAt = now;
+            lastSpeedPos = position;
+            return;
+        }
         if (lastSpeedAt != 0)
         {
             var dt = (now - lastSpeedAt) / 1000f;
@@ -857,6 +869,8 @@ internal static unsafe class ChocoboRaceDriver
     {
         aligningPickup = false;
         holdingJumpLane = false;
+        if (Cfg.UsePredictiveDriver && PlanRoute(lanes, lateral, out var proposed))
+            return proposed;
         var target = ChooseTarget(lanes, lateral, out var committed);
         if (committed)
         {
@@ -933,7 +947,7 @@ internal static unsafe class ChocoboRaceDriver
     {
         committed = false;
         var last = lanes.Count - 1;
-        var ahead = AheadObjects(lanes, last);
+        var ahead = Cfg.UsePredictiveDriver ? IdleTargets : AheadObjects(lanes, last);
         pendingPanelJump = PanelJumpNeeded(ahead, lateral);
 
         if (commitment is { } kept)
@@ -1129,7 +1143,7 @@ internal static unsafe class ChocoboRaceDriver
                 ? PanelHalfWidth
                 : ChocoboRaceCofferTrial.BoostOffset(Cfg.LearnRaceChoices, Svc.ClientState.TerritoryType, obj.BaseId, obj.Position.X, obj.Position.Z, PanelHalfWidth);
             ahead.Add(new(gap, distance, inAir, obj.GameObjectId, false, false, false, lateral, pickupClear,
-                Math.Max(1.1f, obj.HitboxRadius)));
+                Math.Max(1.1f, obj.HitboxRadius), IsCoffer: flying));
             ChocoboRaceDiag.See(obj, flying ? "coffer" : "panel", gap, lateral, pickupClear, inAir,
                 flying ? new ChocoboRaceDiag.CofferHeight(obj.Position.Y, trackY, Player.Position.Y, aboveTrack, trackKnown, decision.Mode) : null);
             if (flying)
@@ -1174,7 +1188,7 @@ internal static unsafe class ChocoboRaceDriver
                 : Math.Max(PanelHalfWidth, Math.Max(PanelRadius, obj.HitboxRadius) / laneWidth + 0.35f);
             (clearance, radius) = ChocoboRaceCofferTrial.PanelLimits(Cfg.LearnRaceChoices, Svc.ClientState.TerritoryType, obj.BaseId, obj.Position.X, obj.Position.Z, clearance, radius);
             ahead.Add(new(panelGap, panelDistance, false, obj.GameObjectId, true, false, true,
-                Math.Clamp(panelLateral, 0f, last), clearance, radius));
+                Math.Clamp(panelLateral, 0f, last), clearance, radius, IsPanel: true));
             ChocoboRaceDiag.See(obj, "trap", panelGap, panelLateral, clearance, true);
             ChocoboRaceCofferTrial.NotePanel(obj.GameObjectId, obj.BaseId, panelLateral, panelGap, raceSpeed, obj.Position.X, obj.Position.Z, bad: true);
         }
@@ -1279,7 +1293,7 @@ internal static unsafe class ChocoboRaceDriver
         {
             ChocoboRaceDiag.See(obj, "mob", gap, lateral, clearance, jumpable);
         }
-        if (MathF.Abs(predicted - lateral) > 0.35f)
+        if (!Cfg.UsePredictiveDriver && MathF.Abs(predicted - lateral) > 0.35f)
         {
             ahead.Add(new(gap, distance, false, SyntheticId(obj.GameObjectId, 1), true, true, jumpable, Math.Clamp(predicted, 0f, last), clearance, radius));
         }
@@ -1384,6 +1398,13 @@ internal static unsafe class ChocoboRaceDriver
     private static float PredictLateral(IGameObject obj, float lateral, float gap)
     {
         var now = Environment.TickCount64;
+        if (Cfg.UsePredictiveDriver)
+        {
+            var motion = Moving.GetValueOrDefault(obj.GameObjectId);
+            var result = motion.Predict(now, lateral, gap / Math.Max(5, raceSpeed));
+            Moving[obj.GameObjectId] = motion;
+            return result;
+        }
         var previous = HazardMotion.GetValueOrDefault(obj.GameObjectId);
         HazardMotion[obj.GameObjectId] = (obj.Position, now, lateral);
         if (previous.At == 0)
@@ -1405,6 +1426,8 @@ internal static unsafe class ChocoboRaceDriver
     // Same prediction as PredictLateral, without updating the motion the driver uses.
     private static float PredictLateralForLog(IGameObject obj, float lateral, float gap)
     {
+        if (Cfg.UsePredictiveDriver && Moving.TryGetValue(obj.GameObjectId, out var motion))
+            return motion.Predict(Environment.TickCount64, lateral, gap / Math.Max(5, raceSpeed));
         var previous = HazardMotion.GetValueOrDefault(obj.GameObjectId);
         if (previous.At == 0)
         {
@@ -1818,7 +1841,7 @@ internal static unsafe class ChocoboRaceDriver
     }
 
     private readonly record struct RaceTarget(
-        float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral, float Clearance, float Radius, float PredictedLateral = -1f)
+        float Gap, float Distance, bool InAir, ulong Id, bool Bad, bool Moves, bool Jumpable, float Lateral, float Clearance, float Radius, float PredictedLateral = -1f, bool IsCoffer = false, bool IsPanel = false)
     {
         public float PredictedLateral { get; } = PredictedLateral < 0f ? Lateral : PredictedLateral;
     }
@@ -1970,6 +1993,11 @@ internal static unsafe class ChocoboRaceDriver
         }
 
         var ahead = AheadObjects(lanes, last);
+        if (Cfg.UsePredictiveDriver)
+        {
+            EvaluateRoute(ahead, lateral, last, 1.5f, steer: false);
+            return;
+        }
         pendingPanelJump = PanelJumpNeeded(ahead, lateral);
         JumpOverThreat(ahead, lateral, last);
     }
@@ -2171,7 +2199,7 @@ internal static unsafe class ChocoboRaceDriver
                 continue;
             }
 
-            found = true;
+            found |= !Cfg.UsePredictiveDriver || ChocoboRaceTrack.IsActiveAbility(abilityId);
             if (TryUseAbility(director, racer, abilityId))
             {
                 return;
@@ -2218,6 +2246,8 @@ internal static unsafe class ChocoboRaceDriver
             return false;
         }
 
+        if (Cfg.UsePredictiveDriver && abilityId == SuperSprintAbility)
+            ChocoboRaceDiag.PaceDecision(Pace.Current, ChocoboRaceReader.GetStaminaPercent(racer), Pace.BurstRate);
         director->UseAbility(abilityId);
         ChocoboRaceCofferTrial.NoteOwnAbility(abilityId);
         ChocoboRaceDiag.Use("ability", abilityId, ChocoboRaceReader.GetStaminaPercent(racer));
@@ -2287,8 +2317,9 @@ internal static unsafe class ChocoboRaceDriver
             >= 13 and <= 15 => ChocoboRaceReader.HasStatus(racer, Frenzied) || stamina < 60,
             >= 16 and <= 18 or >= 22 and <= 27 or >= 48 and <= 50 or >= 55 and <= 57 => RivalsWithin(CrowdRange) >= 1,
             >= 19 and <= 21 or >= 52 and <= 54 => ChocoboRaceReader.GetPlace(racer) > 1,
-            // Super Sprint burns the rest of the stamina in a few seconds. Using it at 4 to 28 stamina
-            // emptied the bird well before the finish.
+            // In predictive mode use the observed cost per remaining course percent, even below 35 stamina.
+            SuperSprintAbility when Cfg.UsePredictiveDriver =>
+                (Cfg.SuperSprintAtStart && progress < 2 && stamina > 90) || Pace.Current.Super,
             SuperSprintAbility => (Cfg.SuperSprintAtStart || progress > 80) && stamina >= 35f && stamina >= 100f - progress + 8f,
             _ => true
         };

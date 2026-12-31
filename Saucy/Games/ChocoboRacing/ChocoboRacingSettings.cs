@@ -25,6 +25,9 @@ public class ChocoboRacingSettings
     public bool StopAtRank40 { get; set; }
     public bool RetireAutomatically { get; set; }
 
+    public byte GoalColour { get; set; }
+    public int GoalCoverLimit { get; set; } = 3;
+    public int GoalBuyLimit { get; set; }
     public int PermissionsPerPedigree { get; set; } = 10;
     public bool GatesWhileWaiting { get; set; } = true;
     public bool DiscardLeftoverPermissions { get; set; }
@@ -48,5 +51,6 @@ public class ChocoboRacingSettings
     public bool SuperSprintAtStart { get; set; }
     public bool ShowSteeringOverlay { get; set; }
     public bool RaceDiagnostics { get; set; } = true;
+    public bool UsePredictiveDriver { get; set; } = true;
     public bool LearnRaceChoices { get; set; } = true;
 }

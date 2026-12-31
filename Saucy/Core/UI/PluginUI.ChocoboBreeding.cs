@@ -24,6 +24,8 @@ public unsafe partial class PluginUI
     private static void DrawChocoboBreedingPanel()
     {
         RaceChocobo.RequestIfMissing();
+        SaucyTheme.DrawSection(GoalRun.Text("Title"), null, DrawGoalBreeding);
+        if (GoalRun.Active) return;
         SaucyTheme.DrawSection(GamesStrings.NextStep, null, DrawBreedingSteps);
         SaucyTheme.DrawSection(GamesStrings.Options, null, DrawBreedingOptions);
         SaucyTheme.DrawSection(GamesStrings.YourChocobo, null, DrawRaceChocobo);
@@ -324,7 +326,7 @@ public unsafe partial class PluginUI
 
         foreach (var form in forms)
         {
-            ImGui.TextUnformatted(RaceChocobo.ItemName(form.ItemId));
+            ImGui.TextWrapped($"{BagLabel(form)}  {RaceChocobo.ItemName(form.ItemId)}");
             if (form.Kind == FormKind.Proof)
             {
                 ImGui.SameLine();

@@ -77,6 +77,8 @@ internal static unsafe class StableErrand
     private static int purchaseCount;
     private static bool refreshWhenFree;
     private static bool picking;
+    private static bool exactRegistrationSelected;
+    private static bool goalPaymentSent;
     private static bool farewellWarned;
     private static StableAction lastAction;
     private static Task? route;
@@ -101,6 +103,12 @@ internal static unsafe class StableErrand
         Svc.ClientState.TerritoryType == ChocoboSquare && ObjectHelper.FindNearestByBaseId(Trainer) is { } npc && ObjectHelper.IsInInteractRange(npc);
 
     public static int PriceOf(uint item) => Offers[item].Price;
+    public static bool TryPermissionPrice(int grade, bool female, out int price)
+    {
+        var item = RaceChocobo.PermissionId(grade, female);
+        price = item != 0 && Offers.TryGetValue(item, out var offer) ? offer.Price : 0;
+        return price > 0;
+    }
 
     public static bool CanStart =>
         !IsRunning && RaceChocobo.IsLoaded && RaceChocobo.CanRequest && Player.Interactable && !ChocoboRacingSession.IsActive;
@@ -119,8 +127,7 @@ internal static unsafe class StableErrand
                 cost = RaceChocobo.TrainingPlan.Select((count, stat) => Math.Max(0, count - Count(RaceChocobo.FeedId(stat))) * PriceOf(RaceChocobo.FeedId(stat))).Sum();
                 return RaceChocobo.TrainingPlan.Sum() > 0;
             case BreedingStepKind.BuyPermission:
-                cost = Offers[RaceChocobo.PermissionId(step.Number, step.Female)].Price;
-                return true;
+                return TryPermissionPrice(step.Number, step.Female, out cost);
             case BreedingStepKind.BuyFirstForm:
                 cost = Offers[RaceChocobo.FirstForm].Price;
                 return true;
@@ -186,6 +193,8 @@ internal static unsafe class StableErrand
         purchaseAt = 0;
         refreshWhenFree = false;
         picking = false;
+        exactRegistrationSelected = false;
+        goalPaymentSent = false;
         farewellWarned = false;
         CoveringWindow.Reset();
         NamingWindow.Reset();
@@ -246,6 +255,12 @@ internal static unsafe class StableErrand
             return;
         }
 
+        if (GoalRun.Active && (!GoalRun.SamePlayer || !RaceChocobo.AreBagsLoaded))
+        {
+            Fail("target session or inventory unavailable");
+            return;
+        }
+
         if (purchaseAt != 0 && !FinishPurchase())
         {
             return;
@@ -264,7 +279,19 @@ internal static unsafe class StableErrand
             return;
         }
 
+        if (GoalRun.Active && errand.Kind is BreedingStepKind.Cover or BreedingStepKind.Collect)
+        {
+            // A receipt can disappear between the cached inventory reads.
+            if ((errand.Kind == BreedingStepKind.Collect && Count(errand.FormId) == 0) ||
+                (goalPaymentSent && EzThrottler.Throttle("Saucy.Stable.RefreshProof", 200)))
+                RaceChocobo.RefreshForms();
+        }
         var action = NextAction();
+        if (GoalRun.Active && action != StableAction.Done && !goalPaymentSent && !ValidateTarget(action))
+        {
+            Fail("the planned bird or certificate changed");
+            return;
+        }
         if (action != lastAction)
         {
             Svc.Log.Information($"[ChocoboBreeding] Errand: {action}");
@@ -293,11 +320,33 @@ internal static unsafe class StableErrand
             return;
         }
 
+        // Once confirmed, do not open another paid menu while waiting for the inventory update.
+        if (GoalRun.Active && goalPaymentSent)
+        {
+            if (IsBusy() && !IsQuestionVisible())
+            {
+                if (action == StableAction.Retire && Svc.Targets.Target?.BaseId == Trainer && GoalRun.MatchesActive(errand.Selected) && HandleFarewell())
+                    return;
+                LeaveNpc();
+            }
+            return;
+        }
         if (!HandleWindows(action) && !IsBusy())
         {
             GoToNpc(action);
         }
     }
+
+    private static bool ValidateTarget(StableAction action) => action switch
+    {
+        StableAction.Register => errand.Selected is { } form && RaceChocobo.Progress.Rank == 0 && RaceChocobo.CheckSlot(form),
+        StableAction.Cover => errand.Selected is { } a && errand.Partner is { } b && a.SlotKey != b.SlotKey &&
+            RaceChocobo.CheckSlot(a) && RaceChocobo.CheckSlot(b) && RaceChocobo.HasSpace(),
+        StableAction.Retire => GoalRun.MatchesActive(errand.Selected) && RaceChocobo.HasSpace(),
+        StableAction.Collect => errand.Selected is { } proof && proof.ReadyAt <= DateTime.Now && RaceChocobo.CheckSlot(proof),
+        StableAction.BuyPermission => GoalRun.PurchasesLeft > 0 && RaceChocobo.HasSpace(),
+        _ => false
+    };
 
     private static StableAction NextAction()
     {
@@ -467,11 +516,12 @@ internal static unsafe class StableErrand
 
     private static void AnswerQuestion(StableAction action, AddonSelectYesno* yesno)
     {
+        if (GoalRun.Active && (goalPaymentSent || !ValidateTarget(action))) return;
         var prompt = new AddonMaster.SelectYesno(yesno).Text;
         var isExpected = action switch
         {
             StableAction.Cover => CoveringWindow.HasCommenced && Digits(prompt) == $"{budget}",
-            StableAction.Register => NamingWindow.IsAskingAbout(prompt),
+            StableAction.Register => (!GoalRun.Active || exactRegistrationSelected) && NamingWindow.IsAskingAbout(prompt),
             StableAction.Retire => RaceChocobo.Progress.Rank >= ChocoboBreedingPlan.RetireRank && RetireDialogue.IsAskingToRetire(prompt),
             StableAction.Unlearn => NamesAbility(prompt, RaceChocobo.AbilityName(RaceChocobo.LearnedAbility)),
             StableAction.Teach => NamesAbility(prompt, RaceChocobo.ManualAbilityName(wantedItem)),
@@ -486,6 +536,8 @@ internal static unsafe class StableErrand
         }
 
         SelectYesnoHelper.PressYes(yesno);
+        if (GoalRun.Active && action is StableAction.Cover or StableAction.Register or StableAction.Retire or StableAction.BuyPermission)
+            goalPaymentSent = true;
         if (action == StableAction.Cover)
         {
             budget = 0;
@@ -524,17 +576,26 @@ internal static unsafe class StableErrand
     private static bool PickFromBags(uint entryText)
     {
         var context = AgentInventoryContext.Instance();
+        var selected = errand.Kind == BreedingStepKind.Register ? errand.Selected : null;
+        if (context == null) return false;
         if (TryGetAddonByName<AtkUnitBase>("ContextMenu", out var menu) && IsAddonReady(menu) && menu->IsVisible)
         {
             if (EzThrottler.Throttle("Saucy.Stable.ContextEntry", 800))
             {
-                SelectEntry(context, menu, Svc.Data.GetExcelSheet<Addon>().GetRow(entryText).Text.ToString());
+                if (selected != null && (!RaceChocobo.CheckSlot(selected) ||
+                    (uint)context->TargetInventoryId != selected.SlotKey >> 16 ||
+                    context->TargetInventorySlotId != (int)(selected.SlotKey & 0xFFFF)))
+                {
+                    Fail("wrong registration slot");
+                    return true;
+                }
+                exactRegistrationSelected = SelectEntry(context, menu, Svc.Data.GetExcelSheet<Addon>().GetRow(entryText).Text.ToString());
             }
 
             return true;
         }
 
-        if (EzThrottler.Throttle("Saucy.Stable.ContextOpen", 1500) && RaceChocobo.TryFindSlot(wantedItem, out var bag, out var slot))
+        if (EzThrottler.Throttle("Saucy.Stable.ContextOpen", 1500) && RaceChocobo.TrySelectRegistration(wantedItem, selected, out var bag, out var slot))
         {
             context->OpenForItemSlot(bag, slot, 0, AgentModule.Instance()->GetAgentByInternalId(AgentId.Inventory)->GetAddonId());
         }
@@ -542,7 +603,7 @@ internal static unsafe class StableErrand
         return true;
     }
 
-    private static void SelectEntry(AgentInventoryContext* context, AtkUnitBase* menu, string wanted)
+    private static bool SelectEntry(AgentInventoryContext* context, AtkUnitBase* menu, string wanted)
     {
         var index = 0;
         foreach (var param in context->EventParams)
@@ -555,13 +616,14 @@ internal static unsafe class StableErrand
             if (param.GetValueAsString() == wanted)
             {
                 Callback.Fire(menu, true, 0, index, 0, 0, 0);
-                return;
+                return true;
             }
 
             index++;
         }
 
         menu->Close(true);
+        return false;
     }
 
     private static bool TryBuy(AtkUnitBase* shop, uint item)

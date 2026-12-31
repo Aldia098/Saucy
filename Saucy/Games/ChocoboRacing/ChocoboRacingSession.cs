@@ -261,6 +261,8 @@ internal static unsafe class ChocoboRacingSession
         }
 
         var won = ChocoboRaceReader.TryGetLocalRacer(out var racer) && ChocoboRaceReader.GetPlace(racer) == 1;
+        // Some races change state before the driver gets a frame with HasFinished.
+        if (racer.HasFinished) ChocoboRaceDiag.FinishReading(ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Information($"[ChocoboRacing] Result: place {ChocoboRaceReader.GetPlace(racer)}, finished {racer.HasFinished}");
         ChocoboRaceDiag.End();
         ChocoboRaceCofferTrial.EndRace(Cfg.LearnRaceChoices);
@@ -459,7 +461,11 @@ internal static unsafe class ChocoboRacingSession
 
     private static bool StopForRank()
     {
-        if (Cfg.RankGoal > 0 && RaceChocobo.Progress.Rank >= Cfg.RankGoal)
+        if (GoalRun.Active)
+        {
+            Svc.Log.Information($"[ChocoboRacing] Target breeding stopped racing at rank {RaceChocobo.Progress.Rank}");
+        }
+        else if (Cfg.RankGoal > 0 && RaceChocobo.Progress.Rank >= Cfg.RankGoal)
         {
             Svc.Chat.Print(Loc.Format(ChatStrings.YourChocoboReachedRankXChocoboRacingIsOffNextY, Cfg.RankGoal,
                 RaceChocobo.Describe(RaceChocobo.GetSteps()[0])));
