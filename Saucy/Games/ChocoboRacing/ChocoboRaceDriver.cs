@@ -218,7 +218,7 @@ internal static unsafe partial class ChocoboRaceDriver
             return;
         }
 
-        if (hasRacer && Cfg.UsePredictiveDriver) UpdatePace(director, racer);
+        if (hasRacer && Cfg.UsePredictiveDriver) UpdatePace(director, racer, lanes);
         var commands = new HashSet<Command>();
         if (hasRacer && ShouldSprint(racer))
         {
@@ -647,7 +647,8 @@ internal static unsafe partial class ChocoboRaceDriver
     }
 
     internal static string PaceState => !Cfg.UsePredictiveDriver ? "" :
-        $" need={Pace.Current.Cost:F2} covered={Pace.ProtectedDistance:F2} auto={(Pace.Current.Super ? 1 : 0)}";
+        $" need={Pace.Current.Cost:F2} covered={Pace.ProtectedDistance:F2} auto={(Pace.Current.Super ? 1 : 0)}" +
+        $" delta={Pace.Travelled:F2} budget={Pace.Spendable:F2} floor={Pace.SpeedFloor:F1} recover={(Pace.Recovering ? 1 : 0)} pulses={Pace.RecoveryCount}";
 
     private static bool ShouldBrake(RaceChocoboDirector.Racer racer)
     {
@@ -1067,6 +1068,8 @@ internal static unsafe partial class ChocoboRaceDriver
         {
             var inside = GetInsideLane(lanes);
             fallback = inside >= 0 ? ChocoboRaceTrack.GetLaneLateral(lanes, inside, Player.Position) : null;
+            if (Cfg.UsePredictiveDriver && fallback is { } curve && Math.Abs(curve - lateral) > 3f)
+                fallback = null;
         }
         else if (lateral < minLateral - 0.5f || lateral > maxLateral + 0.5f)
         {
@@ -2253,7 +2256,7 @@ internal static unsafe partial class ChocoboRaceDriver
 
         if (Cfg.UsePredictiveDriver && abilityId == SuperSprintAbility)
         {
-            ChocoboRaceDiag.PaceDecision(Pace.Current, ChocoboRaceReader.GetStaminaPercent(racer), Pace.BurstRate, Pace.ProtectedDistance);
+            ChocoboRaceDiag.PaceDecision(Pace.Current, ChocoboRaceReader.GetStaminaPercent(racer), Pace.BurstRate, Pace.ProtectedDistance, Pace.Spendable);
             seenBurst = true;
         }
         director->UseAbility(abilityId);

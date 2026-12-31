@@ -117,6 +117,50 @@ Check(Decide([parent,returned],new Adult(ready,1,31),covers:0,target:1).Reason==
 #if DEBUG
 Check(ChocoboBreedingPlan.SelfCheck(), "legacy breeding checks");
 #endif
+// The final normal division spans 241–300. Event IDs also distinguish
+// challenges, and two physical layers may share a race division.
+var divisions=Enumerable.Range(1,13).Select(i=>new RaceDivision(0,(uint)(i+1),i*20-19,i==13?300:i*20)).ToArray();
+Check(Enumerable.Range(1,300).All(r=>RaceDivision.FromRating(r,divisions)==divisions[Math.Min(12,(r-1)/20)]),
+    "all normal rating divisions");
+Check(RaceDivision.FromRating(0,divisions)==default && RaceDivision.FromRating(301,divisions)==default,
+    "unknown rating has no inferred division");
+var level220 = new RaceDivision(34,12,201,220);
+var level240 = new RaceDivision(37,13,221,240);
+var level300 = new RaceDivision(40,14,241,300);
+Check(new RaceDivision(44,16,0,0).Key("A")!=new RaceDivision(47,16,0,0).Key("A"), "different challenges");
+var trialFolder=Directory.CreateTempSubdirectory("SaucyTrial-");
+var trialPath=Path.Combine(trialFolder.FullName,ChocoboRaceCofferTrial.FileName);
+try
+{
+    File.WriteAllText(trialPath,"""{"Version":2,"Races":5,"Spots":[{"Territory":390,"DataId":2005040,"X":1,"Z":2,"JumpLeadAdd":1.5}]}""");
+    ChocoboRaceCofferTrial.LogSink = _ => { };
+    ChocoboRaceCofferTrial.Load(trialFolder.FullName);
+    ChocoboRaceCofferTrial.BeginRace(390,true);
+    float Lead() => ChocoboRaceCofferTrial.PanelJumpLead(true,390,2005040,1,2,5);
+    Check(Lead()==5 && ChocoboRaceCofferTrial.Races==5, "preserve unclassified history without reusing it");
+    ChocoboRaceCofferTrial.SetCourse(level220,"A");
+    ChocoboRaceCofferTrial.RecordHit(390,2005040,1,2,3.6f,5,true);
+    Check(Lead()>5 && ChocoboRaceCofferTrial.SpotCount==2, "learn within a single event");
+    ChocoboRaceCofferTrial.EndRace(true);
+    ChocoboRaceCofferTrial.Load(trialFolder.FullName);
+    ChocoboRaceCofferTrial.BeginRace(390,true);
+    Check(Lead()==5, "no carryover during identification");
+    ChocoboRaceCofferTrial.SetCourse(level240,"A");
+    Check(Lead()==5, "identical coordinates in different rating bands");
+    ChocoboRaceCofferTrial.SetCourse(level300,"A");
+    Check(Lead()==5, "do not borrow from lower divisions");
+    ChocoboRaceCofferTrial.SetCourse(level220,"B");
+    Check(Lead()==5, "different layer within a division");
+    ChocoboRaceCofferTrial.SetCourse(level220,"A");
+    Check(Lead()>5 && ChocoboRaceCofferTrial.SpotCount==2, "reload same division and layer");
+}
+finally
+{
+    File.Delete(trialPath);
+    File.Delete(trialPath+".bak");
+    File.Delete(trialPath+".tmp");
+    trialFolder.Delete();
+}
 var pace = new RacePace();
 RacePace.Plan P(float p, float s, bool available=true, bool free=false, bool active=false, bool lathered=false)
 {
@@ -141,6 +185,8 @@ Check(learned<3.16 && learned>2.7, "learn observed burst");
 pace.Reset();
 pace.Update(95,18,0,false,false,false,false,true,123);
 Check(pace.BurstRate==learned,"same track and bird");
+pace.Update(95,18,0,false,false,false,false,true,123,course:level240.Key("B"));
+Check(pace.BurstRate==3.16f, "isolate burst samples by course");
 pace.Update(96,16,500,false,false,false,false,true,432);
 Check(pace.BurstRate==3.16f,"do not leak between profiles");
 pace.Update(97,16,1200,true,false,true,false,false,432);
@@ -167,6 +213,54 @@ Check(!P(95,30,true,true).Super, "speed shoes do not stack");
 Check(P(58,42,lathered:true) is { Brake:false } && P(78,24,lathered:true).Push, "do not brake to bank a burst");
 Check(P(50,50).Push && P(9,92).Push && P(78,18,lathered:true) is {Push:false,Brake:false}, "sustain pace and coast before braking");
 Check(P(87,11,lathered:true) is { Brake:false,Super:false }, "no hard braking at the finish");
+// During a delayed final progress update only measured forward travel may
+// bring the ability into budget. Frozen readings, jumps and warps cannot.
+RacePace.Plan FinishTick(long t, float along, float stamina = 7.8f, bool bad = false, float progress = 96.9f) =>
+    pace.Update(progress,stamina,t,false,false,false,bad,true,speed:14.8f,alongPercent:along);
+pace.Reset();
+Check(!FinishTick(1000,96.5f).Super && !FinishTick(2200,96.5f).Super, "no phantom progress");
+var window = FinishTick(2600,98.15f);
+Check(window.Super && pace.Spendable < 7.8f && pace.Spendable >= window.Cost, "delayed progress burst within adjusted budget");
+Check(!FinishTick(2700,98.2f,4.0f).Super, "no overdraft on corrected distance");
+Check(!FinishTick(2800,98.3f,bad:true).Super && pace.Travelled == 0, "disrupted final straight");
+pace.Reset();
+FinishTick(0,92);
+Check(!FinishTick(200,98).Super && !FinishTick(1200,99).Super && pace.Travelled==0, "reject teleports");
+pace.Reset();
+FinishTick(0,93);
+FinishTick(3500,96.5f);
+FinishTick(3600,96.6f);
+Check(!FinishTick(5400,98.6f).Super && pace.Travelled==0, "expired until the next visible tick");
+Check(FinishTick(5500,98.7f,progress:98.5f).Super && pace.Travelled==0, "trust a fresh update");
+Check(FinishTick(7200,100,progress:98.5f).Push && !FinishTick(7300,100,progress:100).Push, "drive until confirmed finish");
+pace.Reset();
+FinishTick(0,93);
+Check(!FinishTick(1700,float.NaN).Super && !FinishTick(1800,95).Super, "missing course projection");
+foreach (var hz in new[]{30,60,144})
+{
+    pace.Reset();
+    RacePace.Plan Cruise(int frame, float v, float remaining=26.3f, bool bad=false, bool hot=false) =>
+        pace.Update(52,remaining,frame*1000L/hz,false,hot,false,bad,true,speed:v);
+    for (var i=0; i<hz; i++) Cruise(i,14.4f);
+    Check(!pace.Recovering && !pace.Current.Push, "coast at full speed when behind budget");
+    var firstPulse = -1;
+    var pulseFrames = 0;
+    for (var i=hz; i<5*hz; i++)
+    {
+        var result = Cruise(i,9.1f);
+        if (!pace.Recovering) continue;
+        if (firstPulse < 0) firstPulse = i;
+        if (result.Push && !result.Brake) pulseFrames++;
+    }
+    Check(firstPulse>=hz && firstPulse<2*hz && pace.RecoveryCount==3 &&
+        pulseFrames>hz && pulseFrames<2.1f*hz, $"bounded low-speed recovery at {hz} FPS");
+    Check(!Cruise(5*hz,9.1f,2).Push && !pace.Recovering, "avoid exhausting last stamina");
+    Check(!Cruise(6*hz,9.1f,10).Push && !pace.Recovering, "avoid recovery under extreme deficit");
+    Check(!Cruise(7*hz,9.1f,bad:true).Push && !pace.Recovering, "suppress during heavy");
+    Check(!Cruise(8*hz,9.1f,hot:true).Push && !pace.Recovering, "avoid driving when lathered");
+    pace.Reset();
+    Check(!Cruise(9*hz,9.1f).Push && pace.RecoveryCount==0, "reset speed reference between races");
+}
 var motion = new LateralMotion();
 float prediction = 0;
 for(var i=0; i<100; i++) prediction = motion.Predict(10*i,1+i/100f,1);
@@ -206,6 +300,21 @@ var curve=Choose([Mob(1,42,0)],5,0,12,1.3f,.26f,7,null,5,false,inside:7);
 Check(curve.Aim>5, "prefer a clear inside line");
 var unsafeCurve=Choose([Mob(1,40,6)],3,0,12,1.3f,.26f,7,null,3,false,inside:7);
 Check(unsafeCurve.Aim < 4, "do not buy a shortcut through a monster");
+Check(Choose([Mob(1,80,0)],7,0,12,1.3f,.26f,7,null,7,false,inside:0).Aim==7, "avoid crossing the entire track for a bend");
+var pickupLine = Choose([Box(1,34,6.78f),Mob(2,69,6.78f)],6.87f,0,12,1.3f,.26f,7,7,6.87f,false,inside:5);
+Check(pickupLine.Pickup && Math.Abs(pickupLine.Aim-6.78f)<.4f, "stay aligned with a coffer on a bend");
+var side = Pick(4,[Box(1,35,3.48f),Mob(2,35,1.84f)]);
+Check(side.Pickup && side.Aim>4.05f && side.Aim<4.4f, "collect from the clear side of a stationary monster");
+var crowd = Choose([rival,rival with {Id=10},rival with {Id=11},Box(1,36,3)],3,0,12,1.3f,.26f,7,null,3,false);
+Check(crowd.Pickup && crowd.Aim==3, "one soft passing cost across overlapping rivals");
+Check(Pick(4,[Box(1,33,4),Mob(2,32,4)]).Risk<1, "reject a coffer inside a nearby monster");
+Check(Math.Abs(PanelJumpLead(9,5,6.16f)+5-7.2f)<.01f, "limit early takeoff at low speed");
+Check(PanelJumpLead(6,7,5)>.4f && PanelJumpLead(24,5,12)==12, "respect the edge and existing faster timing");
+Check(SamePanelRow(10,10.3f,11) && !SamePanelRow(10,18,11), "same row only");
+var red = Trap(1,14,1.8f) with {Width=3.5f};
+var pair = red with {Id=2,Gap=14.2f,Lane=5.2f,Predicted=5.2f};
+Check(Pick(3.5f,[red,pair]).Risk<20, "one jump across a full row");
+Check(Choose([red with { TakeoffSent=true },pair with { TakeoffSent=true }],3.5f,0,12,1.3f,.26f,7,null,3.5f,false,.7f).Risk<12, "no emergency turn after a shared jump");
 var leads = new Dictionary<ulong,float>{{1,6},{2,7},{3,10}};
 ulong Jump(List<Target> o, params ulong[] done) => JumpTarget(o,3,0,3,12,1.3f,.2f,false,leads,[..done]);
 Check(Jump([Trap(1,3,3),Mob(2,7,3,true)])==2, "passed panel cannot hide monster");

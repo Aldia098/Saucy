@@ -57,7 +57,7 @@ internal static unsafe class ChocoboRaceDiag
     private static string lastNear = "none";
     private static string lastSkipJump = "";
     private static bool haveSample;
-    private static long lastStaminaSampleAt;
+    private static long lastStaminaSampleAt, lastApproachAt;
     private static float lastAim = float.NaN;
     private static float lastSpeedSample = 12f;
     private static long lastBumpAt;
@@ -107,7 +107,7 @@ internal static unsafe class ChocoboRaceDiag
         lastNear = "none";
         lastSkipJump = "";
         haveSample = false;
-        lastStaminaSampleAt = 0;
+        lastStaminaSampleAt = lastApproachAt = 0;
         lastAim = float.NaN;
         lastSpeedSample = 12f;
         lastBumpAt = 0;
@@ -564,7 +564,7 @@ internal static unsafe class ChocoboRaceDiag
 
         var now = Environment.TickCount64;
         var remainingStage = ChocoboRaceReader.GetProgressPercent();
-        var interval = remainingStage is >= 80 and < 100 && !racer.HasFinished ? 500 : 3000;
+        var interval = (remainingStage is < 9 or >= 78 and < 100) && !racer.HasFinished ? 500 : 3000;
         if (lastStaminaSampleAt == 0 || now - lastStaminaSampleAt >= interval)
         {
             lastStaminaSampleAt = now;
@@ -604,11 +604,46 @@ internal static unsafe class ChocoboRaceDiag
         Write($"finish-first stamina={stamina:F2} progress={ChocoboRaceReader.GetProgressPercent():F2}");
     }
 
-    internal static void ResultReading(float stamina) =>
-        Write($"finish stamina={stamina:F2} progress={ChocoboRaceReader.GetProgressPercent():F2} source=result");
+    // First sight and pass alone cannot tell whether a pickup was dropped
+    // for a real obstruction or for a speculative later turn.
+    internal static void Approach(long now, List<RaceRoute.Target> scene, RaceRoute.Plan plan,
+        float lane, float velocity, float speed, float width, float delay, float? previous, int inside, bool held)
+    {
+        if (!open || truncated || now - lastApproachAt < 800 || lines >= MaxLines - 120) return;
+        var box = scene.FindIndex(static o => o.Type == RaceRoute.Kind.Coffer && o.Gap is > 0 and < 55);
+        if (box < 0) return;
+        lastApproachAt = now;
+        var target = scene[box];
+        var info = new StringBuilder(FormattableString.Invariant(
+            $"approach gap={target.Gap:F1} lat={target.Lane:F2} our={lane:F2} vel={velocity:F2} spd={speed:F1} width={width:F2} delay={delay:F2} prev={previous ?? -1:F2} inside={inside} held={(held ? 1 : 0)} aim={plan.Aim:F2} risk={plan.Risk:F1} chosen={(plan.Focus == target.Id ? 1 : 0)} nearby="));
+        for (var i = 0; i < Math.Min(scene.Count, 8); i++)
+        {
+            var o = scene[i];
+            info.Append(FormattableString.Invariant($"{o.Type},{o.Gap:F1},{o.Lane:F2},{o.Predicted:F2},{o.Width:F2},{o.Radius:F2},{(o.Jump ? 1 : 0)}|"));
+        }
+        Write(info.ToString());
+    }
 
-    internal static void PaceDecision(RacePace.Plan plan, float stamina, float rate, float covered) =>
-        Write($"pace left={plan.ToFinish:F2} stamina={stamina:F2} required={plan.Cost:F2} normal={plan.NormalCost:F2} burst={rate:F2} covered={covered:F2}");
+    internal static void Course(RaceDivision division, string? layer) =>
+        Write($"course race={division.RaceId} rank={division.RankId} min={division.Minimum} max={division.Maximum} layout={layer ?? "-"}");
+
+    internal static void ResultReading(float stamina)
+    {
+        Write($"finish stamina={stamina:F2} progress={ChocoboRaceReader.GetProgressPercent():F2} source=result");
+        if (!open || !ChocoboRaceReader.TryGetDirector(out var director) || !director->RacersLoaded) return;
+        // Compare actual finish times by place without recording racer names.
+        var times = new StringBuilder("times");
+        var racers = director->Racers;
+        for (var i = 0; i < racers.Length && i < director->RacerCount; i++)
+        {
+            var racer = racers[i];
+            if (racer.HasFinished) times.Append($" p{ChocoboRaceReader.GetPlace(racer)}={racer.FinishTime}");
+        }
+        Write(times.ToString());
+    }
+
+    internal static void PaceDecision(RacePace.Plan plan, float stamina, float rate, float covered, float budget) =>
+        Write($"pace left={plan.ToFinish:F2} stamina={stamina:F2} required={plan.Cost:F2} normal={plan.NormalCost:F2} burst={rate:F2} covered={covered:F2} budget={budget:F2}");
 
     private static void WriteBird()
     {

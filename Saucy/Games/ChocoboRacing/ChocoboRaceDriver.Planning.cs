@@ -36,7 +36,7 @@ internal static unsafe partial class ChocoboRaceDriver
         seenBurst = false;
     }
 
-    private static void UpdatePace(RaceChocoboDirector* director, RaceChocoboDirector.Racer racer)
+    private static void UpdatePace(RaceChocoboDirector* director, RaceChocoboDirector.Racer racer, List<List<Vector3>> lanes)
     {
         var active = ChocoboRaceReader.HasStatus(racer, SuperSprint) || (racer.StatusFlags & (1u << 23)) != 0;
         var canUse = false;
@@ -65,9 +65,17 @@ internal static unsafe partial class ChocoboRaceDriver
         var tireless = racer.HasStatus(3) || ChocoboRaceReader.HasStatus(racer, Tireless) ||
             ChocoboRaceReader.GetHudState() == RaceHudState.Tireless;
         var shoes = racer.HasStatus(SprintBoost) || ChocoboRaceReader.GetHudState() == RaceHudState.Sprint;
-        Pace.Update(ChocoboRaceReader.GetProgressPercent(), ChocoboRaceReader.GetStaminaPercent(racer), Environment.TickCount64,
+        var progress = ChocoboRaceReader.GetProgressPercent();
+        var along = float.NaN;
+        if (progress is >= 78 and < 100 && lanes.Count > 0)
+        {
+            var middle = lanes[lanes.Count / 2];
+            var length = middle.Count >= 2 ? ChocoboRaceTrack.GetLaneLength(middle) : 0;
+            if (length > 0) along = 100 * ChocoboRaceTrack.GetDistanceAlong(middle, Player.Position) / length;
+        }
+        Pace.Update(progress, ChocoboRaceReader.GetStaminaPercent(racer), Environment.TickCount64,
             tireless || shoes || active, IsLathered(racer), active, (racer.StatusFlags & 0x7C0) != 0,
-            canUse && !shoes, profile, tireless);
+            canUse && !shoes, profile, tireless, raceSpeed, along, ChocoboRaceCofferTrial.CourseKey);
     }
 
     private static bool PlanRoute(List<List<Vector3>> lanes, float lateral, out float aim)
@@ -111,7 +119,7 @@ internal static unsafe partial class ChocoboRaceDriver
             var radius = o.Bad ? o.Radius : o.IsCoffer ? 4.2f : 2f;
             var jump = o.Bad ? o.Jumpable : o.InAir;
             var target = new RaceRoute.Target(o.Id, kind, o.Gap, o.Lateral, o.PredictedLateral, o.Clearance, radius, jump,
-                o.IsCoffer && SkipLearnedCoffer(o));
+                o.IsCoffer && SkipLearnedCoffer(o), o.IsPanel && Jumped.Contains(o.Id));
             if (target.Passed) continue;
             Scene.Add(target);
             if (o.Bad && o.Gap - radius < speed * 1.1f) urgent = true;
@@ -119,7 +127,7 @@ internal static unsafe partial class ChocoboRaceDriver
             var lead = !o.Bad ? CofferFireGap(o.Id) : o.IsPanel
                 ? ChocoboRaceCofferTrial.LivePanelJumpLead(Cfg.LearnRaceChoices, o.Id, Math.Max(4, JumpSpeed() * 0.55f))
                 : JumpLead(JumpOverDistance);
-            Leads[o.Id] = lead;
+            Leads[o.Id] = o.IsPanel ? RaceRoute.PanelJumpLead(JumpSpeed(), radius, lead) : lead;
         }
 
         Scene.Sort(static (a, b) => a.Edge.CompareTo(b.Edge));
@@ -136,8 +144,10 @@ internal static unsafe partial class ChocoboRaceDriver
             var preferred = Cfg.FreeLane ? lateral : Math.Clamp(lateral, Math.Clamp(Cfg.PreferredLaneMin - 1, 0, last),
                 Math.Clamp(Math.Max(Cfg.PreferredLaneMin, Cfg.PreferredLaneMax) - 1, 0, last));
             var lockout = Math.Clamp(0.72f - (now - lastTakeoff) * 0.001f, 0, 0.72f);
+            var previous = route?.Aim;
             route = RaceRoute.Choose(Scene, lateral, lateralSpeed, speed, width, delay, last,
-                route?.Aim, preferred, held, lockout, inside);
+                previous, preferred, held, lockout, inside);
+            if (steer) ChocoboRaceDiag.Approach(now, Scene, route.Value, lateral, lateralSpeed, speed, width, delay, previous, inside, held);
             planAt = now + 80;
         }
 
@@ -184,7 +194,12 @@ internal static unsafe partial class ChocoboRaceDriver
             lastTakeoff = now;
             Jumped.Add(id);
             if (o.Type == RaceRoute.Kind.Panel)
+            {
                 ChocoboRaceCofferTrial.NotePanelJump(id, o.Edge);
+                foreach (var other in Scene)
+                    if (other.Type == RaceRoute.Kind.Panel && RaceRoute.SamePanelRow(o.Gap, other.Gap, raceSpeed))
+                        Jumped.Add(other.Id);
+            }
             if (!o.Bad)
             {
                 ChocoboRaceCofferTrial.NoteChosen(id);
