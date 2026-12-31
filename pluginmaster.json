@@ -4,9 +4,9 @@
     "Name": "Saucy",
     "Punchline": "When working for MGP is too much effort.",
     "Description": "Automates Gold Saucer games: Triple Triad, GATEs, the arcade machines, Chocobo Racing and Breeding, Doman Mahjong, Keybound Brawler, and Mini and Jumbo Cactpot. Tracks your MGP and stats. Personal build with Chocobo Racing item and ability use.",
-    "Changelog": "赛鸟 2.3.0.17：耐力药生效时可提前开超级冲刺，减少中段不必要的刹车。过弯兼顾内线，避怪持续到通过怪物身侧。新增终盘体力和结算记录。",
+    "Changelog": "\u8d5b\u9e1f 2.3.0.17\uff1a\u8010\u529b\u836f\u751f\u6548\u65f6\u53ef\u63d0\u524d\u5f00\u8d85\u7ea7\u51b2\u523a\uff0c\u51cf\u5c11\u4e2d\u6bb5\u4e0d\u5fc5\u8981\u7684\u5239\u8f66\u3002\u8fc7\u5f2f\u517c\u987e\u5185\u7ebf\uff0c\u907f\u602a\u6301\u7eed\u5230\u901a\u8fc7\u602a\u7269\u8eab\u4fa7\u3002\u65b0\u589e\u7ec8\u76d8\u4f53\u529b\u548c\u7ed3\u7b97\u8bb0\u5f55\u3002",
     "InternalName": "Saucy",
-    "AssemblyVersion": "2.3.0.16",
+    "AssemblyVersion": "2.3.0.17",
     "RepoUrl": "https://github.com/Aldia098/Saucy",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
@@ -20,9 +20,9 @@
     ],
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.16/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.16/latest.zip",
-    "DownloadLinkTesting": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.16/latest.zip",
-    "LastUpdate": 1798682245
+    "DownloadLinkInstall": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.17/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.17/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.17/latest.zip",
+    "LastUpdate": 1798686147
   }
 ]
