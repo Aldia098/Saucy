@@ -14,7 +14,17 @@ internal sealed class RacePace
     public float BurstRate => burst;
     private float lastProgress = -1, lastStamina, pace = 1, normal = 1, burst = 3.16f;
     private long lastTime;
-    private bool lastFree, lastBurst, lastBad, pushing;
+    private bool lastFree, lastBurst, lastBad, pushing, lastTireless;
+    private long tabletUntil;
+    private bool tabletSeen;
+    public float ProtectedDistance { get; private set; }
+    // An item request alone is never a buff. Only count the remaining time after
+    // the server reports Tireless, and never extend it from another frame.
+    public void UsedTablet(long now)
+    {
+        tabletUntil = now + 9300; // retain 0.7s out of the ten-second duration
+        tabletSeen = false;
+    }
     public Plan Current { get; private set; }
 
     public void Reset()
@@ -24,11 +34,14 @@ internal sealed class RacePace
         lastTime = 0;
         pace = normal = 1;
         burst = 3.16f;
-        lastFree = lastBurst = lastBad = pushing = false;
+        lastFree = lastBurst = lastBad = pushing = lastTireless = tabletSeen = false;
+        tabletUntil = 0;
+        ProtectedDistance = 0;
         Current = default;
     }
 
-    public Plan Update(float progress, float stamina, long now, bool free, bool lathered, bool active, bool bad, bool available, long profile = 0)
+    public Plan Update(float progress, float stamina, long now, bool free, bool lathered, bool active, bool bad, bool available, long profile = 0,
+        bool tireless = false)
     {
         if (!float.IsFinite(progress) || !float.IsFinite(stamina) || progress is < 0 or > 100 || stamina is < 0 or > 100)
             return Current = default;
@@ -41,9 +54,11 @@ internal sealed class RacePace
             burst = observedBurst.GetValueOrDefault(profile, 3.16f);
             lastProgress = -1;
         }
+        if (tireless && now < tabletUntil) tabletSeen = true;
+        if (tabletSeen && !tireless || now >= tabletUntil) tabletUntil = 0;
         var dp = progress - lastProgress;
         // Use a window long enough to absorb byte quantisation (the bar moves in ~0.39% steps).
-        if (lastProgress < 0 || dp >= 1.9f || active != lastBurst || stamina > lastStamina + 2 || now - lastTime > 8500)
+        if (lastProgress < 0 || dp >= 1.9f || active != lastBurst || lastTireless != tireless || lastBad != bad || lastFree != free || stamina > lastStamina + 2 || now - lastTime > 8500)
         {
             var elapsed = (now - lastTime) * 0.001f;
             var spent = lastStamina - stamina;
@@ -51,7 +66,7 @@ internal sealed class RacePace
             {
                 pace += (Math.Clamp(dp / elapsed, 0.45f, 1.8f) - pace) * 0.24f;
                 var rate = spent / dp;
-                if (!bad && !lastBad && stamina > 0)
+                if (!bad && !lastBad && !tireless && !lastTireless && stamina > 0)
                 {
                     if (active && lastBurst && rate is > 2.1f and < 4.25f)
                     {
@@ -71,23 +86,31 @@ internal sealed class RacePace
             lastStamina = stamina;
             lastFree = free;
             lastBad = bad;
+            lastTireless = tireless;
             lastBurst = active;
         }
 
         var left = 100f - progress;
-        // Budget both the distance covered during command latency and the stamina used before it lands.
-        var latencyDistance = Math.Min(left, 0.20f * pace);
-        var cost = burst * (left - latencyDistance) + latencyDistance * normal + Math.Min(0.65f, left * 0.26f);
-        var super = available && !active && !free && left > 0.35f && stamina >= cost;
-        // Reserve a small surplus to convert to a final burst. Release it smoothly when the finish gets close.
-        var target = left * Math.Clamp(0.96f + (normal - 1f) * 0.32f, 0.86f, 1.09f)
-            + Math.Min(available ? 5.5f : 2f, left * (available ? 0.43f : 0.13f)) * Math.Min(1, progress / 12);
+        // Tireless suspends stamina loss, but does not itself put the bird at top speed.
+        // Sprint Shoes already give speed and should run out before using the ability.
+        var coveredSeconds = tireless && tabletSeen ? Math.Max(0, tabletUntil - now) * .001f : 0;
+        ProtectedDistance = Math.Min(left, coveredSeconds * Math.Clamp(pace, 0.55f, 1.02f));
+        var paid = left - ProtectedDistance;
+        var latencyDistance = Math.Min(paid, tireless ? 0 : 0.22f * pace);
+        var cost = burst * (paid - latencyDistance) + latencyDistance * normal + Math.Min(0.45f, paid * 0.14f);
+        var super = available && !active && (!free || tireless) && stamina > 0 && left > 0.35f && stamina >= cost;
+
+        // Keep enough momentum to race. The old 5.5-point bank also counted against
+        // the braking threshold, so a bird on budget could brake halfway down the course.
+        var budgetRate = Math.Clamp(0.95f + (normal - 1f) * 0.23f, 0.88f, 1.04f);
+        var target = left * budgetRate + Math.Min(available ? 1.6f : 0.5f, left * 0.08f) * Math.Min(1, progress / 12);
         var spare = stamina - target;
-        var canFinish = stamina > left * Math.Max(normal, 1.05f) + 0.7f;
-        var brake = !active && !free && lathered && spare < -5 && left > 8 && stamina > 0;
+        var brake = !active && !free && !super && lathered && left > 18 && stamina > 0 &&
+            stamina < left * 0.77f && spare < -12;
+        var throttle = lathered ? (pushing ? -0.25f : 0.95f) : (pushing ? -1.65f : -0.25f);
         pushing = stamina > 0 && left > 0 && !brake &&
-            (free || active || super || left < 1.8f || progress < 3 || canFinish && (!available || spare >= 1) ||
-             !lathered && spare >= (pushing ? -1.25f : 0.7f));
+            (free || active || super || progress < 3 || left < 1.8f || spare >= throttle ||
+             left <= 12 && stamina + 1.1f >= left);
         return Current = new(pushing, brake, super, left, cost, normal);
     }
 }

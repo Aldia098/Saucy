@@ -59,10 +59,15 @@ internal static unsafe partial class ChocoboRaceDriver
         {
             canUse = manager != null && (manager->AbilityHereditary == SuperSprintAbility || manager->AbilityLearned == SuperSprintAbility);
         }
-        seenBurst |= active;
+        // Do not permanently disable a still-unused ability on a transient status flag.
+        // The action dispatch and director's used slots are authoritative.
         canUse &= !seenBurst && Cfg.UseAbilities && !Cfg.ExcludedAbilities.Contains(SuperSprintAbility);
+        var tireless = racer.HasStatus(3) || ChocoboRaceReader.HasStatus(racer, Tireless) ||
+            ChocoboRaceReader.GetHudState() == RaceHudState.Tireless;
+        var shoes = racer.HasStatus(SprintBoost) || ChocoboRaceReader.GetHudState() == RaceHudState.Sprint;
         Pace.Update(ChocoboRaceReader.GetProgressPercent(), ChocoboRaceReader.GetStaminaPercent(racer), Environment.TickCount64,
-            StaminaIsFree(racer), IsLathered(racer), active, (racer.StatusFlags & 0x7C0) != 0, canUse, profile);
+            tireless || shoes || active, IsLathered(racer), active, (racer.StatusFlags & 0x7C0) != 0,
+            canUse && !shoes, profile, tireless);
     }
 
     private static bool PlanRoute(List<List<Vector3>> lanes, float lateral, out float aim)
@@ -82,11 +87,12 @@ internal static unsafe partial class ChocoboRaceDriver
             }
         }
         var width = Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), MinLaneWidth, MaxLaneWidth);
-        aim = EvaluateRoute(targets, lateral, lanes.Count - 1, width, steer: true);
+        var inside = Cfg.FreeLane && targets.Count > 0 ? GetInsideLane(lanes) : -1;
+        aim = EvaluateRoute(targets, lateral, lanes.Count - 1, width, steer: true, inside);
         return route != null;
     }
 
-    private static float EvaluateRoute(List<RaceTarget> ahead, float lateral, int last, float width, bool steer)
+    private static float EvaluateRoute(List<RaceTarget> ahead, float lateral, int last, float width, bool steer, int inside = -1)
     {
         var now = Environment.TickCount64;
         var held = HoldingRaceItem();
@@ -98,15 +104,16 @@ internal static unsafe partial class ChocoboRaceDriver
         var urgent = false;
         foreach (var o in ahead)
         {
-            if (o.Gap > speed * 7.5f + 1f || o.Gap < -0.6f) continue;
+            if (o.Gap > speed * 7.5f + 1f || o.Gap < -3f) continue;
             var kind = !o.Bad ? o.IsCoffer ? RaceRoute.Kind.Coffer : RaceRoute.Kind.Boost :
                 o.IsPanel ? RaceRoute.Kind.Panel : o.Radius == 0 ? RaceRoute.Kind.Rival :
                 o.Moves ? RaceRoute.Kind.Monster : RaceRoute.Kind.Ground;
             var radius = o.Bad ? o.Radius : o.IsCoffer ? 4.2f : 2f;
-            if (o.Bad && o.Gap - radius < -1.2f) continue;
             var jump = o.Bad ? o.Jumpable : o.InAir;
-            Scene.Add(new(o.Id, kind, o.Gap, o.Lateral, o.PredictedLateral, o.Clearance, radius, jump,
-                o.IsCoffer && SkipLearnedCoffer(o)));
+            var target = new RaceRoute.Target(o.Id, kind, o.Gap, o.Lateral, o.PredictedLateral, o.Clearance, radius, jump,
+                o.IsCoffer && SkipLearnedCoffer(o));
+            if (target.Passed) continue;
+            Scene.Add(target);
             if (o.Bad && o.Gap - radius < speed * 1.1f) urgent = true;
             if (!jump || Jumped.Contains(o.Id)) continue;
             var lead = !o.Bad ? CofferFireGap(o.Id) : o.IsPanel
@@ -130,7 +137,7 @@ internal static unsafe partial class ChocoboRaceDriver
                 Math.Clamp(Math.Max(Cfg.PreferredLaneMin, Cfg.PreferredLaneMax) - 1, 0, last));
             var lockout = Math.Clamp(0.72f - (now - lastTakeoff) * 0.001f, 0, 0.72f);
             route = RaceRoute.Choose(Scene, lateral, lateralSpeed, speed, width, delay, last,
-                route?.Aim, preferred, held, lockout);
+                route?.Aim, preferred, held, lockout, inside);
             planAt = now + 80;
         }
 

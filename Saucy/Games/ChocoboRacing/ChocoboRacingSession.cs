@@ -261,8 +261,8 @@ internal static unsafe class ChocoboRacingSession
         }
 
         var won = ChocoboRaceReader.TryGetLocalRacer(out var racer) && ChocoboRaceReader.GetPlace(racer) == 1;
-        // Some races change state before the driver gets a frame with HasFinished.
-        if (racer.HasFinished) ChocoboRaceDiag.FinishReading(ChocoboRaceReader.GetStaminaPercent(racer));
+        // The first finished flag can precede the last stamina update. Log the result separately.
+        if (racer.HasFinished) ChocoboRaceDiag.ResultReading(ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Information($"[ChocoboRacing] Result: place {ChocoboRaceReader.GetPlace(racer)}, finished {racer.HasFinished}");
         ChocoboRaceDiag.End();
         ChocoboRaceCofferTrial.EndRace(Cfg.LearnRaceChoices);
