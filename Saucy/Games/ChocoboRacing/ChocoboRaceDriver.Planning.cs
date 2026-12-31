@@ -10,6 +10,7 @@ internal static unsafe partial class ChocoboRaceDriver
 {
     private static readonly RacePace Pace = new();
     private static readonly Dictionary<ulong, LateralMotion> Moving = [];
+    private static readonly Dictionary<ulong, StartTraffic> Pack = [];
     private static readonly List<RaceTarget> IdleTargets = [];
     private static readonly List<RaceRoute.Target> Scene = [];
     private static readonly Dictionary<ulong, float> Leads = [];
@@ -25,6 +26,7 @@ internal static unsafe partial class ChocoboRaceDriver
     {
         Pace.Reset();
         Moving.Clear();
+        Pack.Clear();
         Jumped.Clear();
         Leads.Clear();
         Scene.Clear();
@@ -78,24 +80,37 @@ internal static unsafe partial class ChocoboRaceDriver
             canUse && !shoes, profile, tireless, raceSpeed, along, ChocoboRaceCofferTrial.CourseKey);
     }
 
-    private static bool PlanRoute(List<List<Vector3>> lanes, float lateral, out float aim)
+    private static bool PlanRoute(List<List<Vector3>> lanes, float lateral, bool opening, out float aim)
     {
         var targets = AheadObjects(lanes, lanes.Count - 1);
-        // A racer moves forward too. Model a short, soft passing preference rather than a stationary wall.
-        if (targets.Count != 0)
+        if (opening || targets.Count != 0)
         {
             var self = Player.Object?.EntityId;
+            var now = Environment.TickCount64;
             foreach (var rival in Svc.Objects)
             {
-                if (rival.BaseId == ChocoboRaceTrack.RacingChocoboDataId && rival.OwnerId != self &&
-                    Vector3.DistanceSquared(Player.Position, rival.Position) < 115 &&
-                    TryMeasure(lanes, rival.Position, out var gap, out var distance, out var position) && gap is > 0.5f and < 9)
-                    targets.Add(new(Math.Max(gap, raceSpeed * 1.32f), distance, false, rival.GameObjectId,
-                        true, true, false, position, 0.86f, 0f));
+                if (rival.BaseId != ChocoboRaceTrack.RacingChocoboDataId || rival.OwnerId == self ||
+                    Vector3.DistanceSquared(Player.Position, rival.Position) >= 115 ||
+                    !TryMeasure(lanes, rival.Position, out var gap, out var distance, out var position) ||
+                    gap is <= 0.5f or >= 9) continue;
+                var clearance = 0.86f;
+                if (opening)
+                {
+                    var motion = Pack.GetValueOrDefault(rival.GameObjectId);
+                    var separation = Math.Abs(position - lateral);
+                    var blocked = motion.Blocks(now, gap, separation);
+                    Pack[rival.GameObjectId] = motion;
+                    // Allow a faster starter to pull away. Adjacent racers
+                    // still discourage cutting across an occupied lane.
+                    if (!blocked && separation < 1.2f) continue;
+                    if (blocked) clearance = 1.15f;
+                }
+                targets.Add(new(Math.Max(gap, raceSpeed * 1.32f), distance, false, rival.GameObjectId,
+                    true, true, false, position, clearance, 0f));
             }
         }
         var width = Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), MinLaneWidth, MaxLaneWidth);
-        var inside = Cfg.FreeLane && targets.Count > 0 ? GetInsideLane(lanes) : -1;
+        var inside = !opening && Cfg.FreeLane && targets.Count > 0 ? GetInsideLane(lanes) : -1;
         aim = EvaluateRoute(targets, lateral, lanes.Count - 1, width, steer: true, inside);
         return route != null;
     }
@@ -131,8 +146,11 @@ internal static unsafe partial class ChocoboRaceDriver
         }
 
         Scene.Sort(static (a, b) => a.Edge.CompareTo(b.Edge));
-        if (Scene.Count == 0)
+        if (!steer || Scene.Count == 0)
         {
+            // A hypothetical lane choice while steering is locked must not
+            // bias the first real turn, or count as a pickup attempt.
+            if (!steer && Scene.Count > 0) CheckJump(lateral);
             route = null;
             commitment = null;
             priorFocus = 0;
@@ -147,12 +165,12 @@ internal static unsafe partial class ChocoboRaceDriver
             var previous = route?.Aim;
             route = RaceRoute.Choose(Scene, lateral, lateralSpeed, speed, width, delay, last,
                 previous, preferred, held, lockout, inside);
-            if (steer) ChocoboRaceDiag.Approach(now, Scene, route.Value, lateral, lateralSpeed, speed, width, delay, previous, inside, held);
+            ChocoboRaceDiag.Approach(now, Scene, route.Value, lateral, lateralSpeed, speed, width, delay, previous, inside, held);
             planAt = now + 80;
         }
 
         var decision = route.Value;
-        var aim = steer ? decision.Aim : lateral;
+        var aim = decision.Aim;
         var index = -1;
         for (var i = 0; i < Scene.Count; ++i)
             if (Scene[i].Id == decision.Focus) { index = i; break; }
@@ -175,13 +193,15 @@ internal static unsafe partial class ChocoboRaceDriver
             priorFocus = target.Id;
         }
         steerReason = decision.Pickup ? "Route: pickup" : decision.Risk > 0 ? "Route: clearance" : "Route: safe line";
-        if (now - lastTakeoff >= 520)
+        CheckJump(aim);
+        return aim;
+
+        void CheckJump(float targetLane)
         {
-            var id = RaceRoute.JumpTarget(Scene, lateral, lateralSpeed, aim, speed, width, delay, held, Leads, Jumped);
+            if (now - lastTakeoff < 520) return;
+            var id = RaceRoute.JumpTarget(Scene, lateral, lateralSpeed, targetLane, speed, width, delay, held, Leads, Jumped);
             if (id != 0) ExecuteTakeoff(id, now);
         }
-
-        return aim;
     }
 
     private static void ExecuteTakeoff(ulong id, long now)

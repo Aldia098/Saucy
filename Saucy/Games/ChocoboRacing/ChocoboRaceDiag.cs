@@ -58,6 +58,8 @@ internal static unsafe class ChocoboRaceDiag
     private static string lastSkipJump = "";
     private static bool haveSample;
     private static long lastStaminaSampleAt, lastApproachAt;
+    private static long openedAt;
+    private static bool measuredSpeed, sawInput, sawResponse;
     private static float lastAim = float.NaN;
     private static float lastSpeedSample = 12f;
     private static long lastBumpAt;
@@ -108,6 +110,8 @@ internal static unsafe class ChocoboRaceDiag
         lastSkipJump = "";
         haveSample = false;
         lastStaminaSampleAt = lastApproachAt = 0;
+        openedAt = Environment.TickCount64;
+        measuredSpeed = sawInput = sawResponse = false;
         lastAim = float.NaN;
         lastSpeedSample = 12f;
         lastBumpAt = 0;
@@ -472,7 +476,7 @@ internal static unsafe class ChocoboRaceDiag
         Write($"jump oid={oid:X} gap={pickup.Gap:F2} impact={pickup.Gap:F2} lead=0.00 fired=0 why=coffer lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}{ModeText(oid)}");
     }
 
-    public static void Tick()
+    public static void Tick(byte heldAtEntry = 0)
     {
         if (!open || !ChocoboRaceReader.TryGetDirector(out var director) || !ChocoboRaceReader.TryGetLocalRacer(out var racer))
         {
@@ -481,7 +485,7 @@ internal static unsafe class ChocoboRaceDiag
 
         var flags = racer.StatusFlags;
         var stamina = ChocoboRaceReader.GetStaminaPercent(racer);
-        var held = director->HeldItem;
+        var held = director->HeldItem != 0 ? director->HeldItem : heldAtEntry;
         if (haveSample)
         {
             var added = flags & ~lastFlags;
@@ -508,11 +512,11 @@ internal static unsafe class ChocoboRaceDiag
 
             if (held != 0 && lastHeld == 0)
             {
-                MarkNearestPickup(held, prefer: "coffer");
+                MarkNearestCoffer(held);
             }
 
             // Separate from the hit line. The learner still uses its own 8-point threshold.
-            var speedDrop = lastSpeedSample - lastSpeed;
+            var speedDrop = measuredSpeed && ChocoboRaceDriver.SpeedMeasured ? lastSpeedSample - lastSpeed : 0;
             var smallDrop = staminaDrop >= SmallStaminaDrop && !(superSprint && harmful == 0);
             if (harmful != 0 || smallDrop || speedDrop >= SuddenSpeedDrop)
             {
@@ -550,8 +554,9 @@ internal static unsafe class ChocoboRaceDiag
                 continue;
             }
 
-            // A coffer can vanish a frame before HeldItem updates. Wait one missed frame before calling it gone.
-            if (pickup.Gap > -1.2f && stamp - pickup.Stamp < 2)
+            var unseen = stamp - pickup.Stamp;
+            if (pickup.Kind == "coffer" ? !ChocoboRaceCofferTrial.CanSettle(pickup.Gap, unseen) :
+                pickup.Gap > -1.2f && unseen < 2)
             {
                 continue;
             }
@@ -564,10 +569,18 @@ internal static unsafe class ChocoboRaceDiag
 
         var now = Environment.TickCount64;
         var remainingStage = ChocoboRaceReader.GetProgressPercent();
-        var interval = (remainingStage is < 9 or >= 78 and < 100) && !racer.HasFinished ? 500 : 3000;
+        var launch = !racer.HasFinished && remainingStage < 14 && now - openedAt <= 18000;
+        if (launch && ((!sawInput && director->IsAccelerating) || (!sawResponse && racer.IsAccelerating)))
+        {
+            sawInput |= director->IsAccelerating;
+            sawResponse |= racer.IsAccelerating;
+            Write($"startAccel ms={now - openedAt} input={(director->IsAccelerating ? 1 : 0)} racer={(racer.IsAccelerating ? 1 : 0)}");
+        }
+        var interval = (launch || remainingStage is >= 78 and < 100) && !racer.HasFinished ? 500 : 3000;
         if (lastStaminaSampleAt == 0 || now - lastStaminaSampleAt >= interval)
         {
             lastStaminaSampleAt = now;
+            if (launch) WritePack(director, racer, now);
             var progress = remainingStage;
             Write($"stam stamina={stamina:F1} progress={progress:F1} sprint={(((flags & (1u << 2)) != 0) ? 1 : 0)} super={(((flags & SuperSprintFlag) != 0) ? 1 : 0)} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} " +
                 $"tireless={((flags >> 3) & 1)} accel={(director->IsAccelerating ? 1 : 0)} brake={(director->IsDecelerating ? 1 : 0)} place={ChocoboRaceReader.GetPlace(racer)}{ChocoboRaceDriver.PaceState}");
@@ -579,12 +592,33 @@ internal static unsafe class ChocoboRaceDiag
         lastStamina = stamina;
         lastHeld = held;
         lastSpeedSample = lastSpeed;
+        measuredSpeed = ChocoboRaceDriver.SpeedMeasured;
         haveSample = true;
         stamp++;
         if (lines > 0 && lines % FlushEvery == 0)
         {
             Flush();
         }
+    }
+
+    // Report comparable racer snapshots without any character identifiers.
+    // A place of 1 while the director still shows zero progress is provisional.
+    private static void WritePack(RaceChocoboDirector* director, RaceChocoboDirector.Racer self, long now)
+    {
+        var start = ChocoboRaceDriver.Start;
+        var requested = start.RequestedAt == 0 ? "pending" : (start.RequestedAt - openedAt).ToString(CultureInfo.InvariantCulture);
+        var line = new StringBuilder(FormattableString.Invariant(
+            $"pack ms={now-openedAt} clock={director->StateTimer:F3} request={requested} firstInput={(start.FirstInput ? 1 : 0)} manual={(ChocoboRaceDriver.IsPausedForManualInput ? 1 : 0)} steering={(ChocoboRaceDriver.SteeringAllowed ? 1 : 0)} aim={lastAim:F2} measured={(ChocoboRaceDriver.SpeedMeasured ? 1 : 0)} self={director->LocalRacerIndex}"));
+        var racers = director->Racers;
+        for (var i = 0; i < racers.Length && i < director->RacerCount; i++)
+        {
+            var peer = racers[i];
+            var dx = peer.Position.X - self.Position.X;
+            var dz = peer.Position.Z - self.Position.Z;
+            line.Append(FormattableString.Invariant(
+                $" r{i}={ChocoboRaceReader.GetPlace(peer)},{dx:F2},{dz:F2},{(peer.IsAccelerating ? 1 : 0)},{peer.StatusFlags:X}"));
+        }
+        Write(line.ToString());
     }
 
     private static float CurrentStamina()
@@ -775,13 +809,14 @@ internal static unsafe class ChocoboRaceDiag
         }
     }
 
-    private static void MarkNearestPickup(byte held, string prefer)
+    private static void MarkNearestCoffer(byte held)
     {
         ulong best = 0;
         var bestGap = float.MaxValue;
         foreach (var (oid, pickup) in Pickups)
         {
-            if (pickup.Done || pickup.Kind != prefer)
+            if (pickup.Done || pickup.Kind != "coffer" || stamp - pickup.Stamp > 2 ||
+                !ChocoboRaceCofferTrial.NearPickup(pickup.Gap))
             {
                 continue;
             }
@@ -791,24 +826,6 @@ internal static unsafe class ChocoboRaceDiag
             {
                 best = oid;
                 bestGap = gap;
-            }
-        }
-
-        if (best == 0)
-        {
-            foreach (var (oid, pickup) in Pickups)
-            {
-                if (pickup.Done)
-                {
-                    continue;
-                }
-
-                var gap = MathF.Abs(pickup.Gap);
-                if (gap < bestGap)
-                {
-                    best = oid;
-                    bestGap = gap;
-                }
             }
         }
 

@@ -118,6 +118,9 @@ internal static unsafe partial class ChocoboRaceDriver
     private static ulong resumeCoffer;
     private static bool fallbackJumpSent;
     private static long lastDriveAt;
+    private static RaceStart start;
+    internal static RaceStart Start => start;
+    internal static bool SteeringAllowed { get; private set; }
     private static bool sprinting;
     private static int goAroundLane = -1;
     private static long goAroundUntil;
@@ -153,6 +156,7 @@ internal static unsafe partial class ChocoboRaceDriver
     public static int CurrentLane { get; private set; } = -1;
 
     internal static float CurrentSpeed => raceSpeed;
+    internal static bool SpeedMeasured => !Cfg.UsePredictiveDriver || SpeedWindow.Measured;
 
     // Jump hold is the same window the driver already uses. Diagnostics read it; driving does not.
     internal static bool JumpInAir => JumpHeld();
@@ -167,7 +171,18 @@ internal static unsafe partial class ChocoboRaceDriver
 
     private static string steerReason = "";
 
-    private static bool IsDriving => Environment.TickCount64 - lastDriveAt < DriveStaleMs;
+    private static bool IsDriving => lastDriveAt != 0 && Environment.TickCount64 - lastDriveAt < DriveStaleMs;
+
+    // No movement during the countdown. Prepare the key bindings outside
+    // the first racing tick and remember which race the player entered.
+    internal static void PrepareStart()
+    {
+        if (!Cfg.UsePredictiveDriver || !ChocoboRaceReader.TryGetDirector(out var director) ||
+            director->State != RaceChocoboDirector.RaceState.Countdown || director->IsTutorial ||
+            !ChocoboRaceTrack.TryGetLanes(Svc.ClientState.TerritoryType, out _)) return;
+        RefreshDriveBinds();
+        start.Prepare((nint)director, Environment.TickCount64);
+    }
 
     public static void EnableHook()
     {
@@ -219,7 +234,22 @@ internal static unsafe partial class ChocoboRaceDriver
         }
 
         if (hasRacer && Cfg.UsePredictiveDriver) UpdatePace(director, racer, lanes);
+        // An item can be used in this same frame, before the end-of-frame observations.
+        var heldAtEntry = director->HeldItem;
         var commands = new HashSet<Command>();
+        var position = Player.Position;
+        var inCircle = ChocoboRaceTrack.IsInNoSteerArea(Svc.ClientState.TerritoryType, position);
+        var opening = hasRacer && Cfg.UsePredictiveDriver && director->Progress is >= 0 and < 0.12f;
+        var earlySteer = false;
+        if (opening && inCircle && director->Progress > 0 && lanes.Count >= 2)
+        {
+            var nearest = ChocoboRaceTrack.GetClosestLaneIndex(lanes, position, out var precise);
+            var measuredLane = ChocoboRaceTrack.TryGetLateral(lanes, position, out var lat) ? lat : float.NaN;
+            earlySteer = start.CanSteer(Environment.TickCount64, director->Progress * 100, precise, nearest,
+                lanes.Count - 1, measuredLane, ChocoboRaceTrack.GetLaneWidth(lanes, position),
+                ChocoboRaceTrack.GetDistanceAlong(lanes[lanes.Count / 2], position));
+        }
+        SteeringAllowed = !IsPausedForManualInput && (!inCircle || earlySteer);
         if (hasRacer && ShouldSprint(racer))
         {
             commands.Add(Command.Forward);
@@ -233,7 +263,7 @@ internal static unsafe partial class ChocoboRaceDriver
         {
             StopSteering();
         }
-        else if (!ChocoboRaceTrack.IsInNoSteerArea(Svc.ClientState.TerritoryType, Player.Position))
+        else if (SteeringAllowed)
         {
             var currentLane = ChocoboRaceTrack.GetClosestLaneIndex(lanes, Player.Position, out _);
             CurrentLane = currentLane;
@@ -257,7 +287,7 @@ internal static unsafe partial class ChocoboRaceDriver
             {
                 var laneWidth = Math.Clamp(ChocoboRaceTrack.GetLaneWidth(lanes, Player.Position), MinLaneWidth, MaxLaneWidth);
                 ChocoboRaceDiag.NotePose(lateral, currentLane, raceSpeed, steerReason);
-                var steerTarget = GetSteerTarget(lanes, currentLane, lateral);
+                var steerTarget = GetSteerTarget(lanes, currentLane, lateral, opening);
                 ChocoboRaceDiag.NoteAim(steerTarget);
                 Steer(lateral, steerTarget, hasRacer ? ServerTurn(racer) : 0, laneWidth, commands);
                 ChocoboRaceDiag.NotePose(lateral, currentLane, raceSpeed, steerReason);
@@ -281,8 +311,11 @@ internal static unsafe partial class ChocoboRaceDriver
             ChocoboRaceCofferTrial.Observe(Svc.ClientState.TerritoryType, ChocoboRaceReader.GetStaminaPercent(racer), racer.StatusFlags, ourLateral, Cfg.LearnRaceChoices);
         }
 
-        ChocoboRaceCofferTrial.FinishFrame(Svc.ClientState.TerritoryType, director->HeldItem, ourLateral, Cfg.LearnRaceChoices);
-        ChocoboRaceDiag.Tick();
+        ChocoboRaceCofferTrial.FinishFrame(Svc.ClientState.TerritoryType,
+            director->HeldItem != 0 ? director->HeldItem : heldAtEntry, ourLateral, Cfg.LearnRaceChoices);
+        if (commands.Contains(Command.Forward) && !IsPausedForManualInput)
+            start.Requested(Environment.TickCount64, firstInput: false);
+        ChocoboRaceDiag.Tick(heldAtEntry);
         Wanted.Clear();
         Wanted.UnionWith(commands);
         lastDriveAt = Environment.TickCount64;
@@ -303,6 +336,8 @@ internal static unsafe partial class ChocoboRaceDriver
         fallbackJumpSent = false;
         ClearDriveKeys();
         lastDriveAt = 0;
+        start = default;
+        SteeringAllowed = false;
         CurrentLane = -1;
         sprinting = false;
         goAroundLane = -1;
@@ -338,7 +373,12 @@ internal static unsafe partial class ChocoboRaceDriver
     {
         try
         {
-            if (!IsDriving || !IsRacingChocobo())
+            var driving = IsDriving;
+            var racing = director != null && director->State == RaceChocoboDirector.RaceState.Racing;
+            var launch = !driving && racing && Cfg.UsePredictiveDriver &&
+                start.CanStart((nint)director, Environment.TickCount64, racing, director->RacersLoaded, IsPausedForManualInput) &&
+                GenericHelpers.IsScreenReady() && ChocoboRaceReader.TryGetLocalRacer(out var self) && !self.HasFinished;
+            if (!racing || (!driving && !launch) || !IsRacingChocobo())
             {
                 ClearDriveKeys();
                 handleInputHook!.Original(director);
@@ -356,6 +396,16 @@ internal static unsafe partial class ChocoboRaceDriver
                 ClearDriveKeys();
                 handleInputHook!.Original(director);
                 return;
+            }
+
+            if (launch)
+            {
+                // The normal planner takes over at its first tick. Keep the
+                // manual-input check above this block, including at the gun.
+                lastDriveAt = Environment.TickCount64;
+                start.Requested(lastDriveAt, firstInput: true);
+                Wanted.Clear();
+                Wanted.Add(Command.Forward);
             }
 
             // Feed the binds the race already reads, then let HandleInput run. Replacing this step and
@@ -869,12 +919,17 @@ internal static unsafe partial class ChocoboRaceDriver
         _ => 0
     };
 
-    private static float? GetSteerTarget(List<List<Vector3>> lanes, int currentLane, float lateral)
+    private static float? GetSteerTarget(List<List<Vector3>> lanes, int currentLane, float lateral, bool opening)
     {
         aligningPickup = false;
         holdingJumpLane = false;
-        if (Cfg.UsePredictiveDriver && PlanRoute(lanes, lateral, out var proposed))
+        if (Cfg.UsePredictiveDriver && PlanRoute(lanes, lateral, opening, out var proposed))
             return proposed;
+        if (opening && Cfg.FreeLane)
+        {
+            steerReason = "Start: hold clear line";
+            return null;
+        }
         var target = ChooseTarget(lanes, lateral, out var committed);
         if (committed)
         {
