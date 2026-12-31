@@ -18,8 +18,8 @@ internal readonly record struct GoalEstimate(int Mgp, int Gil, int MaxMgp, int M
     internal static GoalEstimate Calculate(GoalPlanner.Decision choice, GoalPlanner.Goal goal, int covers,
         int buys, int permitPrice, Func<int, int> feeAt)
     {
-        if (goal.LevelOnly || choice.Reason == GoalPlanner.Reason.Finished ||
-            choice.Step is { Kind: BreedingStepKind.Race, Number: 50 }) return default;
+        if (goal.LevelOnly || choice.Reason is GoalPlanner.Reason.Finished or GoalPlanner.Reason.Level or
+            GoalPlanner.Reason.Train or GoalPlanner.Reason.Trained) return default;
         covers = Math.Max(0, covers);
         buys = Math.Max(0, buys);
         var maxMgp = buys * permitPrice;

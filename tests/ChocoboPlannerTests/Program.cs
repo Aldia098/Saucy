@@ -134,6 +134,86 @@ Check(PlanGoal(pedigreeGoal, [permit], starter, retire:false).Step == null, "pro
 Check(PlanGoal(pedigreeGoal, [], starter with { Rank = 40 }, buys:0).Step == null, "no retirement without a mate");
 Check(PlanGoal(pedigreeGoal, [], starter with { Rank = 40 }, covers:0).Step == null, "no unused purchase after cover limit");
 Check(PlanGoal(pedigreeGoal, [parent, permit, proof, proof]).Step == null, "conflicting receipts block automation");
+// The same winning bird must be kept for all 50 ranks, including the final feed.
+{
+    var all = GoalTraining.Stats(true, []);
+    var custom = GoalTraining.Stats(true, [4, 2, 4, -1, 5]);
+    Check(all.SequenceEqual([0, 1, 2, 3, 4]) && custom.SequenceEqual([4, 2]), "default and selected training stats");
+    Check(GoalTraining.Stats(false, all).Length == 0, "level-only remains free without opting in");
+    var racer = champion with { Rank = 1 };
+    var stats = new[] { 11, 11, 11, 11, 11 };
+    Decision Raise(Adult bird, GoalTraining? training, bool only = false, Goal? target = null) =>
+        Next(bird, [], Assess([], target ?? goal), target ?? goal, now, 0, 0, false, training, only);
+    var firstFeed = GoalTraining.Next(stats, all, 1)!;
+    Check(firstFeed is { Stat: 0, Percent: 11, Sessions: 1 }, "first session from a newly registered G9");
+    Check(Raise(racer, firstFeed) is { Reason: Reason.Train, Step: { Kind: BreedingStepKind.Train, Number: 1, Training.Stat: 0 } },
+        "use even one session before starting a race");
+    Check(Raise(racer, null).Step is { Kind: BreedingStepKind.Race, Number: 50 }, "no training requested");
+    Check(Raise(racer, firstFeed with { Sessions = 0 }).Step is { Kind: BreedingStepKind.Race, Number: 2 },
+        "use normal post-race reward check at the next rank");
+    Check(Raise(starter, firstFeed, target: levelOnly).Step?.Training == firstFeed,
+        "explicit current-bird leveling also supports lower pedigrees");
+    Check(Raise(starter, firstFeed).Step?.Training == null && Raise(racer with { ActualMask = 15 }, firstFeed).Step?.Training == null &&
+        Raise(racer, firstFeed, target: colour).Step?.Training == null, "never feed intermediate birds");
+    Check(Raise(starter, firstFeed, true).Step == null, "training only cannot fall through to a different plan");
+    Check(Raise(racer, firstFeed, true).Step?.Training == firstFeed && Raise(racer, firstFeed with { Sessions = 0 }, true) is
+        { Reason: Reason.Trained, Step: null }, "training only never queues");
+    Check(GoalTraining.Limit(1, 1, stats, all) * 1345 == 67250 &&
+        GoalTraining.Limit(50, 3, stats, all) == 3 && GoalTraining.Limit(50, 0, stats, all) == 0, "bounded remaining feed");
+    Check(GoalTraining.Limit(29, 10, [100, 100, 97, 100, 98], custom) == 2 &&
+        GoalTraining.Next([20, 15, 100, 40, 100], custom, 7) == null, "cap custom stats and leave other sessions alone");
+    Check(GoalTraining.Next([60, 12, 70, 70, 62], custom, 2)?.Stat == 4, "train lowest chosen attribute");
+    Check(firstFeed.Confirmed(0, 14, 1, 0) && !firstFeed.Confirmed(1, 14, 1, 0) &&
+        !firstFeed.Confirmed(0, 11, 1, 0) && !firstFeed.Confirmed(0, 14, 1, 1) && !firstFeed.Confirmed(0, 14, 2, 0),
+        "only a single confirmed session, attribute and feed change allow progress");
+    Check(Raise(racer with { Rank = 50 }, firstFeed with { Sessions = 3 }).Step?.Training?.Sessions == 3,
+        "an already level 50 bird with unused sessions can start training");
+    Check(StarOdds.ForDisplay(Raise(racer, firstFeed).Step, [], [], goal) == null, "no breeding forecast while training");
+
+    Check(GoalTraining.PurchaseBlocker(0, 1345, 0, false, false) == null,
+        "existing feed bypasses shopping, including with full bags or no MGP");
+    Check(GoalTraining.PurchaseBlocker(1345, 1345, 1345, false, true) == "FeedSpace" &&
+        GoalTraining.PurchaseBlocker(1345, 1345, 1345, true, false) == "FeedFunds", "no room or insufficient MGP");
+    Check(GoalTraining.PurchaseBlocker(1345, 1345, 1345, true, true) == null &&
+        GoalTraining.PurchaseBlocker(1346, 1345, 8000, true, true) == "Price" &&
+        GoalTraining.PurchaseBlocker(1345, 1345, 1344, true, true) == "Price", "unit price and run cap");
+    Check(GoalTraining.NextAction(false, 0) == StableAction.BuyFeed &&
+        GoalTraining.NextAction(false, 3) == StableAction.Train &&
+        GoalTraining.NextAction(true, 0) == StableAction.Done && GoalTraining.NextAction(true, 1) == StableAction.Done,
+        "no repeat purchase or feed while the session refresh is pending");
+    for (int pct = 0; pct <= 100; pct++)
+    {
+        int[] sample = [pct, 100 - pct, 99, 88, 100];
+        Check(GoalTraining.Limit(10, 4, sample, custom) == ChocoboBreedingPlan.PlanTraining(sample, custom, 44).Sum() &&
+            GoalTraining.Limit(22, 3, sample, all) == ChocoboBreedingPlan.PlanTraining(sample, all, 31).Sum(),
+            "UI ceiling agrees with the stepwise plan");
+    }
+    var sessions = 1;
+    var feeds = 0;
+    for (var n = 0; n < 120; n++)
+    {
+        var d = Raise(racer, GoalTraining.Next(stats, all, sessions));
+        if (d.Step == null) break;
+        if (d.Step.Training is { } t)
+        {
+            Check(t.Sessions == sessions && t.Percent == stats.Min(), "recompute the lowest stat after each session");
+            stats[t.Stat] += 3;
+            sessions--;
+            feeds++;
+            continue;
+        }
+        Check(sessions == 0 && d.Step.Kind == BreedingStepKind.Race && d.Step.Number == racer.Rank + 1,
+            "race only after draining available sessions");
+        var gained = Math.Min(50 - racer.Rank, racer.Rank < 10 ? 3 : 1);
+        racer = racer with { Rank = racer.Rank + gained };
+        sessions += gained;
+        for (var i = 0; i < 5; i++) stats[i] += gained;
+    }
+    Check(racer.Rank == 50 && feeds == 50 && sessions == 0 && stats.All(n => n == 90) &&
+        Raise(racer, GoalTraining.Next(stats, all, sessions)) is { Reason: Reason.Finished, Step: null },
+        "multi-rank gains, final session, balanced stats, and no retirement");
+}
+
 var offColour = Bird(false, "44444", "44444", FormKind.Permission, 2);
 Check(PlanGoal(pedigreeGoal, [parent, offColour, permit]).Step?.Partner == permit, "prefer guaranteed colour");
 Check(PlanGoal(colour, [parent, offColour, permit]).Step?.Partner == offColour, "strict goal maximizes joint odds");

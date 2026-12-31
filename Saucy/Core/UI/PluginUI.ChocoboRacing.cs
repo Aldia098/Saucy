@@ -32,7 +32,7 @@ public partial class PluginUI
 
     private static ChocoboRacingSettings RaceCfg => C.ChocoboRacing;
 
-    private static string BreedingTab => $"{GamesStrings.Breeding}###SaucyChocoboBreeding";
+    private static string BreedingTab => $"{ChocoboBreeding.GoalRun.Text("Tab")}###SaucyChocoboBreeding";
 
     private static void DrawChocoboPanel() =>
         SaucyWidgets.Tabs("###Chocobo",
@@ -151,7 +151,8 @@ public partial class PluginUI
         }
 
         ImGui.TextDisabled(Loc.T(ChocoboRacingSession.Status));
-        var rankGoal = ChocoboRacingSession.EffectiveRankGoal;
+        var rankGoal = ChocoboBreeding.GoalRun.Leveling
+            ? ChocoboBreeding.ChocoboBreedingPlan.MaxRank : ChocoboRacingSession.EffectiveRankGoal;
         ImGui.TextDisabled(rankGoal > 0
             ? Loc.Format(GamesStrings.RaceUntilRankX, rankGoal)
             : Loc.Format(RaceCfg.WinsOnly ? GamesStrings.WinsLeftThisSessionX : GamesStrings.RacesLeftThisSessionX, ChocoboRacingSession.RemainingRaces));

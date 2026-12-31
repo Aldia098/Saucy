@@ -28,6 +28,8 @@ public class ChocoboRacingSettings
     public Dictionary<ulong, List<ChocoboBreeding.BreedingStarRecord>> StarHistory { get; set; } = [];
     public byte GoalColour { get; set; }
     public bool GoalRequirePerfect { get; set; }
+    // null preserves existing pedigree automation without opting leveling into feed purchases.
+    public bool? AutoTrain { get; set; }
     public int GoalCoverLimit { get; set; } = 12;
     public int GoalBuyLimit { get; set; } = 12;
     public int PermissionsPerPedigree { get; set; } = 10;

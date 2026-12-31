@@ -24,7 +24,7 @@ internal static class GoalPlanner
     }
     internal sealed record Young(BreedingForm Form, double Registered, double Success, Pair? Future);
     internal sealed record Board(List<Pair> Pairs, List<Young> Youngsters, int Missing, bool HasColour);
-    internal enum Reason { Ready, Finished, NoColour, NoMate, NoGenes, Budget, Protected, Unknown, Growing, Improve, TryRoll, Pending, NeedStock, NoRacer, Level }
+    internal enum Reason { Ready, Finished, NoColour, NoMate, NoGenes, Budget, Protected, Unknown, Growing, Improve, TryRoll, Pending, NeedStock, NoRacer, Level, Train, Trained }
     internal sealed record Decision(Reason Reason, BreedingStep? Step = null, BreedingStep? AfterRetirement = null);
 
     // The active bird has a virtual slot until the trainer returns its certificate. Recheck
@@ -158,13 +158,20 @@ internal static class GoalPlanner
         (!goal.RequirePerfect || own.ActualMask == Perfect) && (goal.Colour == 0 || own.Stock.Colour == goal.Colour);
 
     public static Decision Next(Adult? own, IReadOnlyList<BreedingForm> forms, Board board, Goal goal, DateTime now,
-        int coversLeft, int purchasesLeft, bool allowRetire)
+        int coversLeft, int purchasesLeft, bool allowRetire, GoalTraining? training = null, bool trainingOnly = false)
     {
         if (goal.LevelOnly && own == null) return new(Reason.NoRacer);
+        if (trainingOnly && (own == null || !Achieved(own, goal))) return new(Reason.Protected);
         if (own != null && Achieved(own, goal))
-            return own.Rank >= ChocoboBreedingPlan.MaxRank
-                ? new(Reason.Finished)
-                : new(Reason.Level, new(BreedingStepKind.Race, Number: ChocoboBreedingPlan.MaxRank));
+        {
+            if (training is { Sessions: > 0 })
+                return new(Reason.Train, new(BreedingStepKind.Train, Number: 1, Training: training));
+            if (trainingOnly) return new(Reason.Trained);
+            if (own.Rank >= ChocoboBreedingPlan.MaxRank) return new(Reason.Finished);
+            // Use the normal rank check after rewards, before another race can queue.
+            var checkpoint = training == null ? ChocoboBreedingPlan.MaxRank : own.Rank + 1;
+            return new(Reason.Level, new(BreedingStepKind.Race, Number: checkpoint));
+        }
         if (own != null && (!Valid(own.Stock) || own.ActualMask < 0 || !Known(own.Stock, goal)))
             return new(Reason.Unknown);
 

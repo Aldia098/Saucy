@@ -40,6 +40,6 @@ public unsafe partial class PluginUI
     {
         if (adult == null) return;
         var stats = adult.ActualMask < 0 ? "" : $"   ·   {Text("StarActual")} {StarOdds.FullCount(adult.ActualMask)}/5";
-        ImGui.TextWrapped($"{Text("Racer")}   {ColourLabel(adult.Stock.Colour)}   G{adult.Stock.Pedigree}   Lv.{adult.Rank}{stats}");
+        ImGui.TextWrapped($"{Text("Racer")}   {ColourLabel(adult.Stock.Colour)}   G{adult.Stock.Pedigree}   Lv.{adult.Rank}{stats}   ·   {Loc.Format(Text("Sessions"), RaceChocobo.Sessions)}");
     }
 }

@@ -879,7 +879,7 @@
     <value>關閉時，Saucy 會留到比賽最後 20% 再用。</value>
   </data>
   <data name="GoalTitle" xml:space="preserve">
-    <value>自動培養</value>
+    <value>賽鳥培養</value>
   </data>
   <data name="GoalPredict" xml:space="preserve">
     <value>預判選路與智慧超級衝刺</value>
@@ -1038,10 +1038,10 @@
     <value>培養方式</value>
   </data>
   <data name="GoalBreed" xml:space="preserve">
-    <value>指定羽色 · 9 級血統 → 50 級</value>
+    <value>依羽色和星級選育 · G9 → 50 級</value>
   </data>
   <data name="GoalOnlyRace" xml:space="preserve">
-    <value>只練目前的賽鳥到 50 級</value>
+    <value>練目前的賽鳥到 50 級</value>
   </data>
   <data name="GoalPerfect" xml:space="preserve">
     <value>同時要求五項全 4★</value>
@@ -1051,9 +1051,6 @@
   </data>
   <data name="GoalLimits" xml:space="preserve">
     <value>調整本次上限</value>
-  </data>
-  <data name="GoalManual" xml:space="preserve">
-    <value>手動操作與舊版設定</value>
   </data>
   <data name="GoalStartRace" xml:space="preserve">
     <value>開始練級</value>
@@ -1171,5 +1168,98 @@
   </data>
   <data name="GoalRemaining" xml:space="preserve">
     <value>還可配種 {0} 次   ·   還可補證 {1} 張</value>
+  </data>
+  <data name="GoalTab" xml:space="preserve">
+    <value>培養</value>
+  </data>
+  <data name="GoalPedigree" xml:space="preserve">
+    <value>逐代提升血統 · G9 → 50 級</value>
+  </data>
+  <data name="GoalAdjust" xml:space="preserve">
+    <value>調整目標</value>
+  </data>
+  <data name="GoalApply" xml:space="preserve">
+    <value>收起目標</value>
+  </data>
+  <data name="GoalSingle" xml:space="preserve">
+    <value>單步操作</value>
+  </data>
+  <data name="GoalBreedSettings" xml:space="preserve">
+    <value>配種設定</value>
+  </data>
+  <data name="GoalBreedCap" xml:space="preserve">
+    <value>配種和補證上限</value>
+  </data>
+  <data name="GoalProgressWarning" xml:space="preserve">
+    <value>G9 以前的賽鳥到 40 級後會永久退役，練級時可能用經驗值提升技能替換現有技能。</value>
+  </data>
+  <data name="GoalExperience" xml:space="preserve">
+    <value>Lv.{0} → Lv.{1}    經驗 {2:N0} / {3:N0}</value>
+  </data>
+  <data name="GoalSessions" xml:space="preserve">
+    <value>可訓練 {0} 次</value>
+  </data>
+  <data name="GoalAutoTrain" xml:space="preserve">
+    <value>自動訓練（3 級飼料）</value>
+  </data>
+  <data name="GoalTrainFinal" xml:space="preserve">
+    <value>達標後自動訓練（3 級飼料）</value>
+  </data>
+  <data name="GoalTrainStats" xml:space="preserve">
+    <value>訓練屬性</value>
+  </data>
+  <data name="GoalBalanced" xml:space="preserve">
+    <value>均衡提升五項</value>
+  </data>
+  <data name="GoalPickStats" xml:space="preserve">
+    <value>也可自選屬性，優先訓練較低項</value>
+  </data>
+  <data name="GoalFeedCost" xml:space="preserve">
+    <value>優先用背包飼料，缺少時自動補買。每份 {0:N0} MGP，最多 {1:N0} MGP，傳送另計。</value>
+  </data>
+  <data name="GoalBuyFeed" xml:space="preserve">
+    <value>補買 1 份飼料，{0:N0} MGP</value>
+  </data>
+  <data name="GoalTrain" xml:space="preserve">
+    <value>本次訓練</value>
+  </data>
+  <data name="GoalTrainNow" xml:space="preserve">
+    <value>只訓練，不比賽</value>
+  </data>
+  <data name="GoalStartTraining" xml:space="preserve">
+    <value>開始訓練並練到 50 級</value>
+  </data>
+  <data name="GoalTrainRace" xml:space="preserve">
+    <value>自動訓練和比賽 · 目標 50 級</value>
+  </data>
+  <data name="GoalTrainingProgress" xml:space="preserve">
+    <value>本次已訓練 {0} 次   ·   飼料已用 {1:N0} / {2:N0} MGP</value>
+  </data>
+  <data name="GoalAfterRank" xml:space="preserve">
+    <value>升級後自動訓練，再繼續比賽。</value>
+  </data>
+  <data name="GoalAtCap" xml:space="preserve">
+    <value>所選屬性已滿，接下來只比賽。</value>
+  </data>
+  <data name="GoalPreparing" xml:space="preserve">
+    <value>正在核對目前的賽鳥</value>
+  </data>
+  <data name="GoalTrained" xml:space="preserve">
+    <value>本輪訓練完成，已保留目前的賽鳥。</value>
+  </data>
+  <data name="GoalTrainingStopped" xml:space="preserve">
+    <value>無法確認訓練結果，已停止重試。請核對背包飼料和訓練次數。</value>
+  </data>
+  <data name="GoalFeedSpace" xml:space="preserve">
+    <value>補買飼料需要 1 個背包空位。</value>
+  </data>
+  <data name="GoalFeedFunds" xml:space="preserve">
+    <value>金碟幣不夠購買下一份飼料，已停止訓練。</value>
+  </data>
+  <data name="GoalVerifying" xml:space="preserve">
+    <value>正在核對訓練結果…</value>
+  </data>
+  <data name="GoalTile" xml:space="preserve">
+    <value>配種、訓練和比賽練級</value>
   </data>
 </root>

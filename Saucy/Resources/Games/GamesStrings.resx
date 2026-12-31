@@ -1005,7 +1005,7 @@
     <value>Draws the lanes ahead, where the steering is heading, where the chocobo would stop if it let go now, and the panel or box it has picked. Only while the debug UI is on.</value>
   </data>
   <data name="GoalTitle" xml:space="preserve">
-    <value>Auto-raise</value>
+    <value>Race chocobo</value>
   </data>
   <data name="GoalPredict" xml:space="preserve">
     <value>Predictive steering and Super Sprint</value>
@@ -1164,10 +1164,10 @@
     <value>Raising mode</value>
   </data>
   <data name="GoalBreed" xml:space="preserve">
-    <value>Chosen colour · G9 → rank 50</value>
+    <value>Select colour and stars · G9 → rank 50</value>
   </data>
   <data name="GoalOnlyRace" xml:space="preserve">
-    <value>Race the current bird to rank 50 only</value>
+    <value>Raise the current bird to rank 50</value>
   </data>
   <data name="GoalPerfect" xml:space="preserve">
     <value>Also require 4★ in all five attributes</value>
@@ -1177,9 +1177,6 @@
   </data>
   <data name="GoalLimits" xml:space="preserve">
     <value>Adjust run limits</value>
-  </data>
-  <data name="GoalManual" xml:space="preserve">
-    <value>Manual controls and legacy settings</value>
   </data>
   <data name="GoalStartRace" xml:space="preserve">
     <value>Start racing</value>
@@ -1297,5 +1294,98 @@
   </data>
   <data name="GoalRemaining" xml:space="preserve">
     <value>Remaining covers {0}   ·   Additional permissions {1}</value>
+  </data>
+  <data name="GoalTab" xml:space="preserve">
+    <value>Raising</value>
+  </data>
+  <data name="GoalPedigree" xml:space="preserve">
+    <value>Advance one pedigree at a time · G9 → rank 50</value>
+  </data>
+  <data name="GoalAdjust" xml:space="preserve">
+    <value>Change goal</value>
+  </data>
+  <data name="GoalApply" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="GoalSingle" xml:space="preserve">
+    <value>Single actions</value>
+  </data>
+  <data name="GoalBreedSettings" xml:space="preserve">
+    <value>Breeding options</value>
+  </data>
+  <data name="GoalBreedCap" xml:space="preserve">
+    <value>Covers and permissions up to</value>
+  </data>
+  <data name="GoalProgressWarning" xml:space="preserve">
+    <value>Birds below G9 will retire permanently at rank 40 or above. This mode can replace a learned ability with Dressage III.</value>
+  </data>
+  <data name="GoalExperience" xml:space="preserve">
+    <value>Lv.{0} → Lv.{1}    EXP {2:N0} / {3:N0}</value>
+  </data>
+  <data name="GoalSessions" xml:space="preserve">
+    <value>Training available ×{0}</value>
+  </data>
+  <data name="GoalAutoTrain" xml:space="preserve">
+    <value>Auto-train with grade 3 feed</value>
+  </data>
+  <data name="GoalTrainFinal" xml:space="preserve">
+    <value>Auto-train the final G9 bird with grade 3 feed</value>
+  </data>
+  <data name="GoalTrainStats" xml:space="preserve">
+    <value>Training focus</value>
+  </data>
+  <data name="GoalBalanced" xml:space="preserve">
+    <value>Balance all five attributes</value>
+  </data>
+  <data name="GoalPickStats" xml:space="preserve">
+    <value>Or choose attributes to train, lowest first</value>
+  </data>
+  <data name="GoalFeedCost" xml:space="preserve">
+    <value>Use feed in bags first. Buy missing feed at {0:N0} MGP each, up to {1:N0} MGP excluding travel.</value>
+  </data>
+  <data name="GoalBuyFeed" xml:space="preserve">
+    <value>Buy one feed for {0:N0} MGP</value>
+  </data>
+  <data name="GoalTrain" xml:space="preserve">
+    <value>Next training</value>
+  </data>
+  <data name="GoalTrainNow" xml:space="preserve">
+    <value>Train without racing</value>
+  </data>
+  <data name="GoalStartTraining" xml:space="preserve">
+    <value>Train and race to rank 50</value>
+  </data>
+  <data name="GoalTrainRace" xml:space="preserve">
+    <value>Auto-training and racing to rank 50</value>
+  </data>
+  <data name="GoalTrainingProgress" xml:space="preserve">
+    <value>Trained ×{0}   ·   Feed {1:N0} / {2:N0} MGP</value>
+  </data>
+  <data name="GoalAfterRank" xml:space="preserve">
+    <value>Train again after the next rank up.</value>
+  </data>
+  <data name="GoalAtCap" xml:space="preserve">
+    <value>Selected attributes are full. Only racing remains.</value>
+  </data>
+  <data name="GoalPreparing" xml:space="preserve">
+    <value>Checking the current bird</value>
+  </data>
+  <data name="GoalTrained" xml:space="preserve">
+    <value>Training complete. Your current bird is still registered.</value>
+  </data>
+  <data name="GoalTrainingStopped" xml:space="preserve">
+    <value>Training could not be verified. Stopped without retrying. Check feed and remaining sessions.</value>
+  </data>
+  <data name="GoalFeedSpace" xml:space="preserve">
+    <value>Free one bag slot for training feed.</value>
+  </data>
+  <data name="GoalFeedFunds" xml:space="preserve">
+    <value>Not enough MGP to buy the next feed. Training stopped.</value>
+  </data>
+  <data name="GoalVerifying" xml:space="preserve">
+    <value>Checking the training result…</value>
+  </data>
+  <data name="GoalTile" xml:space="preserve">
+    <value>Breed, train and race your chocobo</value>
   </data>
 </root>
