@@ -318,6 +318,31 @@ void CheckStarOdds()
         "pin the submitted parents to a receipt, independent of slot");
     Check(StarOdds.Remember(history, proof, 1) == pending && pending.Forecast == 0.5 && history.Count == 1,
         "a new recommendation cannot overwrite the confirmed pairing");
+    var cover = Evaluate(good, acorn, colour)!.Cover();
+    var wait = new BreedingStep(BreedingStepKind.Wait, proof.ItemId, At: proof.ReadyAt);
+    var collect = new BreedingStep(BreedingStepKind.Collect, proof.ItemId, Selected: proof);
+    StarOdds.Forecast? Display(BreedingStep? step, params BreedingForm[] bag) =>
+        StarOdds.ForDisplay(step, bag, history, colour);
+    Check(Display(cover, good, acorn) is { Chance: 0.2109375, NextPair: not null },
+        "show only the immediate pair, independent of its colour odds");
+    Check(Display(cover with { Selected = null, Partner = null }, good, acorn) is { Chance: 0.2109375 } &&
+        Display(cover with { Selected = null, Partner = null }, good, acorn, little) == null,
+        "legacy pairing needs a unique parent and the selected mate slot");
+    Check(Display(cover, good) == null && Display(cover, good, acorn with { Colour = 2 }) == null,
+        "never display a stale pairing after stock moves or changes");
+    Check(Display(wait, proof) is { Chance: 0.5, NextPair: null } && Display(collect, proof)?.Chance == 0.5 &&
+        Display(null, proof)?.Chance == 0.5 && Display(cover, good, acorn, proof)?.Chance == 0.5,
+        "show only this receipt during incubation, collection, stop and transition from cover");
+    Check(Display(wait) == null && Display(collect, first) == null && Display(null, first, ready) == null &&
+        Display(cover, good, acorn, proof with { ItemId = 11 }) == null && Display(wait, proof, proof) == null,
+        "no prior foal, stale receipt, unrecorded or ambiguous forecast");
+    foreach (var kind in Enum.GetValues<BreedingStepKind>().Except([BreedingStepKind.Cover, BreedingStepKind.Wait, BreedingStepKind.Collect]))
+        Check(Display(cover with { Kind = kind }, good, acorn, proof) == null, $"suppress odds during {kind}");
+    Check(StarOdds.ForDisplay(cover, [good, acorn], history, levelOnly) == null,
+        "rank-only mode never displays a breeding probability");
+    var raise = PlanGoal(pedigreeGoal, [permit], starter);
+    Check(raise.AfterRetirement?.Kind == BreedingStepKind.Cover &&
+        Display(raise.Step, starter.Stock, permit) == null, "a planned mate after racing is not an immediate cover");
     var saved = System.Text.Json.JsonSerializer.Serialize(history);
     var restored = System.Text.Json.JsonSerializer.Deserialize<List<BreedingStarRecord>>(saved)!;
     Check(StarOdds.Find(restored, proof)?.Forecast == 0.5 && StarOdds.Find([], proof) == null,
@@ -325,6 +350,9 @@ void CheckStarOdds()
     Check(StarOdds.Collected(restored, proof, first) && !StarOdds.Collected(restored, proof, ordinary) &&
         StarOdds.ForChild(restored, first with { SlotKey = 111 }) is { Forecast: 0.5, Collected: 0.25 },
         "preserve the prediction separately from the collected child's new odds");
+    Check(StarOdds.ForDisplay(collect, [proof], restored, goal) == null &&
+        StarOdds.ForDisplay(new(BreedingStepKind.Register, first.ItemId, Selected:first), [first], restored, goal) == null,
+        "the receipt stops showing odds after collection even if the slot view lags");
     Check(StarOdds.FullCount(0) == 0 && StarOdds.FullCount(23) == 4 && StarOdds.FullCount(31) == 5,
         "registration shows the observed four-star count");
     var older = proof with { ReadyAt = proof.ReadyAt.AddMinutes(30) };
