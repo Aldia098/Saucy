@@ -132,13 +132,6 @@ public unsafe partial class PluginUI
             C.Save();
         }
 
-        var gates = RaceCfg.GatesWhileWaiting;
-        if (Widgets.SwitchRow(GamesStrings.GatesWhileWaiting, ref gates, GamesStrings.GatesWhileWaitingHelp))
-        {
-            RaceCfg.GatesWhileWaiting = gates;
-            C.Save();
-        }
-
         var discard = RaceCfg.DiscardLeftoverPermissions;
         if (Widgets.SwitchRow(GamesStrings.DiscardLeftoverPermissions, ref discard, GamesStrings.DiscardLeftoverPermissionsHelp))
         {
@@ -221,7 +214,7 @@ public unsafe partial class PluginUI
         var manager = RaceChocoboManager.Instance();
         var rating = manager->GetRating();
         ImGui.Separator();
-        ImGui.TextWrapped($"{Loc.Format(GamesStrings.PedigreeXRatingYClassZ, manager->GetPedigreeLevel(), rating, RaceClassName(rating))}   ·   " +
+        ImGui.TextWrapped($"{Loc.Format(GamesStrings.PedigreeXRatingYClassZ, manager->GetPedigreeLevel(), rating, RaceClassName(rating, out _) ?? "-")}   ·   " +
             $"{RaceChocobo.AbilityName(manager->AbilityHereditary)} / {RaceChocobo.AbilityName(manager->AbilityLearned)}");
 
         RaceChocoboAttributeValues current, maximum, stars;
@@ -290,16 +283,11 @@ public unsafe partial class PluginUI
 
     private static string StarText(int stars) => new string('★', stars) + new string('☆', 4 - stars);
 
-    private static string RaceClassName(int rating)
+    private static string? RaceClassName(int rating, out bool live)
     {
-        foreach (var row in Svc.Data.GetExcelSheet<ChocoboRaceRank>())
-        {
-            if (row.RatingMin > 0 && rating >= row.RatingMin && rating <= row.RatingMax && row.Name.RowId != 0)
-            {
-                return row.Name.Value.Text.ToString();
-            }
-        }
-
-        return "-";
+        var group = ChocoboRaceCourse.DisplayDivision(rating);
+        live = group.RaceId != 0;
+        return group.RankId != 0 && Svc.Data.GetExcelSheet<ChocoboRaceRank>().GetRowOrDefault(group.RankId) is { } row &&
+            row.Name.RowId != 0 ? row.Name.Value.Text.ToString() : null;
     }
 }

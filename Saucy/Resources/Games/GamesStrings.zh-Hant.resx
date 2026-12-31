@@ -810,7 +810,19 @@
     <value>幼鳥成長期間參加GATE</value>
   </data>
   <data name="GatesWhileWaitingHelp" xml:space="preserve">
-    <value>關閉時，Saucy會在賽鳥陸行鳥調教師處等待，直到幼鳥準備好。</value>
+    <value>依 GATE 巡迴設定參加活動，空檔玩已設定的小遊戲。雛鳥可領取時，結束目前活動後自動去領鳥。關閉後只等雛鳥。</value>
+  </data>
+  <data name="GoalGateWait" xml:space="preserve">
+    <value>雛鳥還需 {0} 分鐘（{1} 可領取）   ·   {2}</value>
+  </data>
+  <data name="GoalGateFinish" xml:space="preserve">
+    <value>雛鳥已可領取，等目前活動結束後去領鳥。</value>
+  </data>
+  <data name="GoalGateStopped" xml:space="preserve">
+    <value>巡迴已停止，繼續等雛鳥</value>
+  </data>
+  <data name="GoalGateUnavailable" xml:space="preserve">
+    <value>巡迴未啟動，請檢查 GATE 設定。到時仍會去領鳥。</value>
   </data>
   <data name="DiscardLeftoverPermissions" xml:space="preserve">
     <value>丟棄剩餘的配種許可證</value>
@@ -1266,7 +1278,13 @@
     <value>本次比賽</value>
   </data>
   <data name="RacePanelRating" xml:space="preserve">
-    <value>羽力級</value>
+    <value>評分</value>
+  </data>
+  <data name="RacePanelThisRace" xml:space="preserve">
+    <value>本場</value>
+  </data>
+  <data name="RacePanelNormalGroup" xml:space="preserve">
+    <value>一般分組</value>
   </data>
   <data name="RacePanelPractice" xml:space="preserve">
     <value>練習賽 · 無報酬</value>

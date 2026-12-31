@@ -852,7 +852,19 @@
     <value>Play GATEs while the fledgling grows</value>
   </data>
   <data name="GatesWhileWaitingHelp" xml:space="preserve">
-    <value>When off, Saucy waits at the race chocobo trainer until the fledgling is ready.</value>
+    <value>Follow your GATE runner settings, including games between events. Finish the current activity before picking up the fledgling. Turn off to wait without playing.</value>
+  </data>
+  <data name="GoalGateWait" xml:space="preserve">
+    <value>Fledgling ready in {0} min ({1})   ·   {2}</value>
+  </data>
+  <data name="GoalGateFinish" xml:space="preserve">
+    <value>Fledgling ready. Finishing the current activity before pickup.</value>
+  </data>
+  <data name="GoalGateStopped" xml:space="preserve">
+    <value>GATE runner stopped. Waiting for pickup.</value>
+  </data>
+  <data name="GoalGateUnavailable" xml:space="preserve">
+    <value>Could not start the GATE runner. Check your GATE settings. Pickup will still run.</value>
   </data>
   <data name="DiscardLeftoverPermissions" xml:space="preserve">
     <value>Discard leftover covering permissions</value>
@@ -1393,6 +1405,12 @@
   </data>
   <data name="RacePanelRating" xml:space="preserve">
     <value>Rating</value>
+  </data>
+  <data name="RacePanelThisRace" xml:space="preserve">
+    <value>This race</value>
+  </data>
+  <data name="RacePanelNormalGroup" xml:space="preserve">
+    <value>Normal class</value>
   </data>
   <data name="RacePanelPractice" xml:space="preserve">
     <value>Practice without rewards</value>

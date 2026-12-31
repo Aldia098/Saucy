@@ -30,7 +30,7 @@ internal static class BreedingRun
     private static long waitUntil;
     private static long verifyUntil;
     private static bool mayBuyFirstForm;
-    private static bool triedGates;
+    private static FledglingWait? waiting;
     private static bool triedCleanup;
     private static long questActiveAt;
     private static bool startedByGateRunner;
@@ -39,6 +39,8 @@ internal static class BreedingRun
     public static bool IsRunning { get; private set; }
 
     public static bool IsOwnedByGateRunner => IsRunning && startedByGateRunner;
+
+    private static bool OwnsGateRunner => waiting != null && GoldSaucerGateRunner.BreedingWait == waiting;
 
     public static bool IsBusy => IsRunning && (errand != null || questActiveAt != 0 || PermissionDiscard.IsRunning);
 
@@ -121,7 +123,7 @@ internal static class BreedingRun
         errand = null;
         tries = 0;
         waitUntil = 0;
-        triedGates = false;
+        waiting = null;
         triedCleanup = false;
         questActiveAt = 0;
         Status = string.Empty;
@@ -138,7 +140,8 @@ internal static class BreedingRun
         verifyUntil = 0;
         raceGoal = tries = 0;
         waitUntil = questActiveAt = 0;
-        triedGates = startedByGateRunner = false;
+        waiting = null;
+        startedByGateRunner = false;
         Status = GoalRun.Text(GoalRun.Leveling ? "Preparing" : "Ready");
         IsRunning = true;
         Svc.Log.Information($"[ChocoboBreeding] Target run colour={C.ChocoboRacing.GoalColour} covers={GoalRun.CoversLeft} purchases={GoalRun.PurchasesLeft} training={GoalRun.TrainingStats.Length} feedLimit={GoalRun.FeedBudget}");
@@ -164,10 +167,11 @@ internal static class BreedingRun
         raceGoal = 0;
         PermissionDiscard.Stop();
         StableErrand.Stop();
-        if (triedGates)
+        if (OwnsGateRunner)
         {
             GoldSaucerGateRunner.Stop();
         }
+        waiting = null;
 
         if (C.ChocoboRacing.StartedByBreedingRun)
         {
@@ -202,8 +206,11 @@ internal static class BreedingRun
             return;
         }
 
-        if (GoalRun.Active && (GoldSaucerGateRunner.IsRunning ||
-            ChocoboRacingSession.IsEnabled && !C.ChocoboRacing.StartedByBreedingRun))
+        var onCircuit = OwnsGateRunner;
+        bool CircuitOwns(string module) => onCircuit && GoldSaucerGateRunner.Owns(module);
+        if ((GoldSaucerGateRunner.IsRunning && !startedByGateRunner && !onCircuit) ||
+            (GoalRun.Active && ChocoboRacingSession.IsEnabled && !C.ChocoboRacing.StartedByBreedingRun &&
+                !CircuitOwns(ModuleNames.ChocoboRacing)))
         {
             StopWith(GoalRun.Text("StopNotice"));
             return;
@@ -222,9 +229,23 @@ internal static class BreedingRun
             return;
         }
 
-        if ((TriadRunSession.ModuleEnabled && !GoldSaucerGateRunner.IsInTournament) || (Mahjong.MahjongSession.IsEnabled && !GoldSaucerGateRunner.Owns(ModuleNames.Mahjong)) || C.IsModuleEnabled(ModuleNames.FinerMiner))
+        if ((TriadRunSession.ModuleEnabled && !GoldSaucerGateRunner.IsInTournament && !CircuitOwns(ModuleNames.TripleTriad)) ||
+            (Mahjong.MahjongSession.IsEnabled && !GoldSaucerGateRunner.Owns(ModuleNames.Mahjong)) ||
+            (C.IsModuleEnabled(ModuleNames.FinerMiner) && !CircuitOwns(ModuleNames.FinerMiner)))
         {
             StopWith(ChatStrings.AutomaticBreedingStopped);
+            return;
+        }
+
+        // The runner owns travel and games until it has finished the last round.
+        // Do not inspect temporarily unloaded bags or dispatch an errand during a duty.
+        if (onCircuit)
+        {
+            if (Environment.TickCount64 >= waitUntil)
+            {
+                Status = WaitStatus(waiting!);
+                waitUntil = Environment.TickCount64 + 1000;
+            }
             return;
         }
 
@@ -409,25 +430,20 @@ internal static class BreedingRun
             return;
         }
 
+        if (waiting != null && !waiting.Matches(step, RaceChocobo.GetForms()))
+        {
+            StopWith(GoalRun.Text("Changed"));
+            return;
+        }
+
         mayBuyFirstForm &= step.Kind == BreedingStepKind.BuyFirstForm;
         Status = GoalRun.Active && step.Kind == BreedingStepKind.BuyPermission
             ? GoalRun.Text("NeedStock") : RaceChocobo.Describe(step);
         if (step.Kind == BreedingStepKind.Wait)
         {
-            if (GoalRun.Active) waitUntil = Environment.TickCount64 + 5000;
-            if (!startedByGateRunner && !GoalRun.Active)
+            if (!startedByGateRunner)
             {
                 Wait(step);
-            }
-
-            return;
-        }
-
-        if (GoldSaucerGateRunner.IsRunning && !startedByGateRunner)
-        {
-            if (!GoldSaucerGateRunner.IsAtGate && !GoldSaucerGateRunner.IsInDutyActivity)
-            {
-                GoldSaucerGateRunner.Stop();
             }
 
             return;
@@ -438,7 +454,6 @@ internal static class BreedingRun
             return;
         }
 
-        triedGates = false;
         if (step.Kind == BreedingStepKind.Race)
         {
             raceGoal = step.Number;
@@ -472,6 +487,7 @@ internal static class BreedingRun
                 LogCoverChoice(step);
             }
 
+            waiting = null;
             errand = step;
             StableErrand.Start(step, retire: true);
         }
@@ -491,25 +507,36 @@ internal static class BreedingRun
 
     private static void Wait(BreedingStep step)
     {
-        if (triedGates || GoldSaucerGameActivity.IsAnyGamePlaying() || !StableErrand.CanStart)
+        waiting ??= new FledglingWait(step);
+        if (GoalRun.Active) waitUntil = Environment.TickCount64 + 5000;
+        if (GoldSaucerGameActivity.IsAnyGamePlaying() || !StableErrand.CanStart)
         {
             return;
         }
 
-        if (!StableErrand.IsAtTrainer)
+        // The runner travels directly from the ranch. A trainer trip isn't a
+        // purchase and must never go through the target run's payment verification.
+        if (!C.ChocoboRacing.GatesWhileWaiting && !GoalRun.Active && !StableErrand.IsAtTrainer)
         {
             errand = step;
             StableErrand.GoToTrainer(step);
             return;
         }
 
-        if (!C.ChocoboRacing.GatesWhileWaiting)
-        {
-            return;
-        }
+        waiting.TryStart(C.ChocoboRacing.GatesWhileWaiting, DateTime.Now, GoldSaucerGateRunner.StartWhileWaiting);
+        Status = WaitStatus(waiting);
+        if (OwnsGateRunner) waitUntil = Environment.TickCount64 + 1000;
+    }
 
-        triedGates = true;
-        GoldSaucerGateRunner.Start();
+    private static string WaitStatus(FledglingWait wait)
+    {
+        if (wait.Started == null) return RaceChocobo.Describe(wait.Step);
+        var now = DateTime.Now;
+        if (wait.Ready(now)) return GoalRun.Text("GateFinish");
+        var activity = OwnsGateRunner ? Loc.T(GoldSaucerGateRunner.Status) :
+            GoalRun.Text(wait.Started.Value ? "GateStopped" : "GateUnavailable");
+        return Loc.Format(GoalRun.Text("GateWait"), (int)Math.Ceiling((wait.Step.At - now).TotalMinutes),
+            wait.Step.At.ToString("HH:mm"), activity);
     }
 
     // Both buy the same manual, so together they may pay once per chocobo.
