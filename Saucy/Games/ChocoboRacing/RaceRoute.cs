@@ -13,6 +13,9 @@ internal static class RaceRoute
     {
         public bool Bad => Type is Kind.Panel or Kind.Monster or Kind.Ground or Kind.Rival;
         public float Edge => Gap - Radius;
+        // A monster's body still overlaps the bird after passing its front edge.
+        public bool Passed => Type == Kind.Monster ? Gap < -Math.Min(3f, Radius + 0.75f) :
+            Gap < -0.6f || Bad && Edge < -1.2f;
     }
     internal readonly record struct Plan(float Aim, ulong Focus, bool Pickup, float Risk, float Score);
 
@@ -30,7 +33,7 @@ internal static class RaceRoute
     }
 
     public static Plan Choose(List<Target> objects, float lane, float velocity, float speed, float width, float delay,
-        int last, float? previous, float preferred, bool holding, float cooldown = 0)
+        int last, float? previous, float preferred, bool holding, float cooldown = 0, int inside = -1)
     {
         speed = Math.Clamp(speed, 5, 32);
         lane = Math.Clamp(lane, 0, last);
@@ -44,7 +47,7 @@ internal static class RaceRoute
         var pivot = float.MaxValue;
         foreach (var o in objects)
         {
-            if (o.Gap < -0.6f || o.Edge < -1.2f && o.Bad) continue;
+            if (o.Passed) continue;
             if (o.Type == Kind.Coffer && holding && o.Gap < 23) continue;
             pivot = Math.Min(pivot, Math.Max(0, o.Edge) / speed);
             if (!o.Bad && count < choices.Length) choices[count++] = Math.Clamp(o.Lane, 0, last);
@@ -62,8 +65,13 @@ internal static class RaceRoute
             var aim = choices[i];
             var atTurn = Math.Clamp(Project(lane, velocity, aim, changeAt, delay, width), 0, last);
             var cost = 0.24f * Math.Abs(aim - lane) + 0.08f * Math.Abs(aim - preferred);
+            // Prefer the inside of a real bend when clear. Limit the reward so it
+            // cannot buy a collision, or a long crossing for a tiny shortcut.
+            var bending = inside >= 0 && inside <= last;
+            if (bending)
+                cost -= 0.63f * Math.Clamp(Math.Abs(lane - inside) - Math.Abs(aim - inside), -2.5f, 2.5f);
             if (previous is { } old)
-                cost += Math.Min(1.7f, Math.Abs(aim - old) * 0.44f);
+                cost += Math.Min(1.7f, Math.Abs(aim - old) * (bending ? 0.25f : 0.44f));
             for (var j = 0; j < (second ? count : 1); j++)
             {
                 var next = second ? choices[j] : aim;
@@ -75,7 +83,7 @@ internal static class RaceRoute
                 var focusTime = float.MaxValue;
                 foreach (var t in objects)
                 {
-                    if (t.Gap < -0.6f || t.Bad && t.Edge < -1.2f) continue;
+                    if (t.Passed) continue;
                     var seconds = Math.Max(t.Edge, 0) / speed;
                     if (seconds > 7.5f) continue;
                     var where = seconds <= changeAt
@@ -96,7 +104,16 @@ internal static class RaceRoute
                             // Do not cross the swept body, especially while the animal is turning around.
                             var low = Math.Min(t.Lane, t.Predicted);
                             var high = Math.Max(t.Lane, t.Predicted);
-                            distance = Math.Min(distance, Math.Max(0, Math.Max(low - where, where - high)) + 0.30f);
+                            var exitTime = Math.Max(0, t.Gap + t.Radius + 0.75f) / speed;
+                            var exitLane = Math.Clamp(exitTime <= changeAt
+                                ? Project(lane, velocity, aim, exitTime, delay, width)
+                                : Project(atTurn, 0, next, exitTime - changeAt, delay, width), 0, last);
+                            var separation = Math.Max(low - Math.Max(where, exitLane), Math.Min(where, exitLane) - high);
+                            distance = Math.Min(distance, Math.Min(Math.Abs(t.Predicted - exitLane),
+                                Math.Max(0, separation) + 0.30f));
+                            // If already alongside, a late turn must not cross back through its body.
+                            if (t.Edge <= speed * .35f && (lane - t.Lane) * (aim - t.Lane) < 0 &&
+                                Math.Abs(lane - t.Lane) < t.Width + 1.25f) score += 9;
                         }
                         var margin = distance - t.Width;
                         var uncertainty = t.Type == Kind.Monster ? 0.42f : 0.18f;

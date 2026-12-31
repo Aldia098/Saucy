@@ -646,6 +646,9 @@ internal static unsafe partial class ChocoboRaceDriver
         return sprinting;
     }
 
+    internal static string PaceState => !Cfg.UsePredictiveDriver ? "" :
+        $" need={Pace.Current.Cost:F2} covered={Pace.ProtectedDistance:F2} auto={(Pace.Current.Super ? 1 : 0)}";
+
     private static bool ShouldBrake(RaceChocoboDirector.Racer racer)
     {
         if (Cfg.UsePredictiveDriver && Cfg.DynamicStaminaManagement) return Pace.Current.Brake;
@@ -2176,6 +2179,8 @@ internal static unsafe partial class ChocoboRaceDriver
         }
 
         director->UseItem(itemId);
+        if (Cfg.UsePredictiveDriver && itemId == 2 && !racer.HasStatus(3) && !ChocoboRaceReader.HasStatus(racer, Tireless))
+            Pace.UsedTablet(Environment.TickCount64);
         ChocoboRaceCofferTrial.NoteOwnItem(itemId);
         ChocoboRaceDiag.Use("item", itemId, ChocoboRaceReader.GetStaminaPercent(racer));
         Svc.Log.Debug($"[ChocoboRacing] Used race item {itemId}");
@@ -2247,7 +2252,10 @@ internal static unsafe partial class ChocoboRaceDriver
         }
 
         if (Cfg.UsePredictiveDriver && abilityId == SuperSprintAbility)
-            ChocoboRaceDiag.PaceDecision(Pace.Current, ChocoboRaceReader.GetStaminaPercent(racer), Pace.BurstRate);
+        {
+            ChocoboRaceDiag.PaceDecision(Pace.Current, ChocoboRaceReader.GetStaminaPercent(racer), Pace.BurstRate, Pace.ProtectedDistance);
+            seenBurst = true;
+        }
         director->UseAbility(abilityId);
         ChocoboRaceCofferTrial.NoteOwnAbility(abilityId);
         ChocoboRaceDiag.Use("ability", abilityId, ChocoboRaceReader.GetStaminaPercent(racer));

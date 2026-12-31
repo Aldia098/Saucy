@@ -4,7 +4,7 @@
     "Name": "Saucy",
     "Punchline": "When working for MGP is too much effort.",
     "Description": "Automates Gold Saucer games: Triple Triad, GATEs, the arcade machines, Chocobo Racing and Breeding, Doman Mahjong, Keybound Brawler, and Mini and Jumbo Cactpot. Tracks your MGP and stats. Personal build with Chocobo Racing item and ability use.",
-    "Changelog": "Chocobo Racing no longer keeps a dodge lane that a nearer monster is standing in. A far monster used to send the bird into that lane, and the nearer monster was ignored because it sat outside the hazard cluster. Jumping still follows the nearest hazard; the race log now records when a farther overlapping hazard was skipped.",
+    "Changelog": "赛鸟 2.3.0.17：耐力药生效时可提前开超级冲刺，减少中段不必要的刹车。过弯兼顾内线，避怪持续到通过怪物身侧。新增终盘体力和结算记录。",
     "InternalName": "Saucy",
     "AssemblyVersion": "2.3.0.16",
     "RepoUrl": "https://github.com/Aldia098/Saucy",

@@ -563,11 +563,14 @@ internal static unsafe class ChocoboRaceDiag
         }
 
         var now = Environment.TickCount64;
-        if (lastStaminaSampleAt == 0 || now - lastStaminaSampleAt >= 3000)
+        var remainingStage = ChocoboRaceReader.GetProgressPercent();
+        var interval = remainingStage is >= 80 and < 100 && !racer.HasFinished ? 500 : 3000;
+        if (lastStaminaSampleAt == 0 || now - lastStaminaSampleAt >= interval)
         {
             lastStaminaSampleAt = now;
-            var progress = ChocoboRaceReader.GetProgressPercent();
-            Write($"stam stamina={stamina:F1} progress={progress:F1} sprint={(((flags & (1u << 2)) != 0) ? 1 : 0)} super={(((flags & SuperSprintFlag) != 0) ? 1 : 0)} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1}");
+            var progress = remainingStage;
+            Write($"stam stamina={stamina:F1} progress={progress:F1} sprint={(((flags & (1u << 2)) != 0) ? 1 : 0)} super={(((flags & SuperSprintFlag) != 0) ? 1 : 0)} held={held} lane={lastLane} our={lastLateral:F2} spd={lastSpeed:F1} " +
+                $"tireless={((flags >> 3) & 1)} accel={(director->IsAccelerating ? 1 : 0)} brake={(director->IsDecelerating ? 1 : 0)} place={ChocoboRaceReader.GetPlace(racer)}{ChocoboRaceDriver.PaceState}");
         }
 
         FinishMonsterPasses();
@@ -598,11 +601,14 @@ internal static unsafe class ChocoboRaceDiag
     {
         if (!open || finishRecorded) return;
         finishRecorded = true;
-        Write($"finish stamina={stamina:F2}");
+        Write($"finish-first stamina={stamina:F2} progress={ChocoboRaceReader.GetProgressPercent():F2}");
     }
 
-    internal static void PaceDecision(RacePace.Plan plan, float stamina, float rate) =>
-        Write($"pace left={plan.ToFinish:F2} stamina={stamina:F2} required={plan.Cost:F2} normal={plan.NormalCost:F2} burst={rate:F2}");
+    internal static void ResultReading(float stamina) =>
+        Write($"finish stamina={stamina:F2} progress={ChocoboRaceReader.GetProgressPercent():F2} source=result");
+
+    internal static void PaceDecision(RacePace.Plan plan, float stamina, float rate, float covered) =>
+        Write($"pace left={plan.ToFinish:F2} stamina={stamina:F2} required={plan.Cost:F2} normal={plan.NormalCost:F2} burst={rate:F2} covered={covered:F2}");
 
     private static void WriteBird()
     {

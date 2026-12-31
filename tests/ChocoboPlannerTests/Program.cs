@@ -146,6 +146,27 @@ Check(pace.BurstRate==3.16f,"do not leak between profiles");
 pace.Update(97,16,1200,true,false,true,false,false,432);
 pace.Update(99,8,2700,true,false,true,true,false,432);
 Check(pace.BurstRate==3.16f,"trap does not poison sprint model");
+// The start of the effect must be confirmed by the server, and retaining the
+// buff flag cannot renew its duration. Two races must never share a tablet.
+pace.Reset();
+pace.UsedTablet(1000);
+Check(!pace.Update(90,13,1050,false,false,false,false,true).Super, "pending tablet cannot fund a sprint");
+Check(pace.Update(90.2f,12.5f,2575,true,false,false,false,true,tireless:true).Super, "combine tablet and sprint");
+Check(pace.ProtectedDistance is > 7 and < 8, "subtract elapsed time from tablet");
+Check(!pace.Update(91,12.5f,2800,false,false,false,false,true).Super && pace.ProtectedDistance==0,"buff ended early");
+Check(!pace.Update(92,12.5f,3000,true,false,false,false,true,tireless:true).Super, "do not reuse expired item");
+pace.Reset();
+pace.UsedTablet(0);
+Check(!pace.Update(59,54,3000,true,false,false,false,true,tireless:true).Super, "mid-course tablet cannot fund 41 percent");
+Check(!pace.Update(91,16,9800,true,false,false,false,true,tireless:true).Super && pace.ProtectedDistance==0,"duration clamp");
+Check(pace.Update(97,11,9900,true,false,false,false,true,tireless:true).Super, "funded even when protection is expiring");
+pace.UsedTablet(10500);
+pace.Reset();
+Check(!pace.Update(90,12,11000,true,false,false,false,true,tireless:true).Super,"no tablet between races");
+Check(!P(95,30,true,true).Super, "speed shoes do not stack");
+Check(P(58,42,lathered:true) is { Brake:false } && P(78,24,lathered:true).Push, "do not brake to bank a burst");
+Check(P(50,50).Push && P(9,92).Push && P(78,18,lathered:true) is {Push:false,Brake:false}, "sustain pace and coast before braking");
+Check(P(87,11,lathered:true) is { Brake:false,Super:false }, "no hard braking at the finish");
 var motion = new LateralMotion();
 float prediction = 0;
 for(var i=0; i<100; i++) prediction = motion.Predict(10*i,1+i/100f,1);
@@ -177,6 +198,14 @@ Check(Pick(7,[Mob(1,55.55f,4.01f),Mob(2,79.4f,7)]).Aim is not (>=2.2f and <=5.8f
 var rival = new Target(9,Kind.Rival,14,3,3,0.87f,0,false);
 Check(Pick(3,[rival,Box(1,33,3)]).Risk==0, "rival soft cost");
 Check(Pick(4,[Mob(1,33,2) with {Predicted=5f},Box(2,35,4)]).Aim is <=1.2f or >=6.6f,"swept enemy");
+Check(!Mob(1,-1.3f,2).Passed && Mob(1,-2.3f,2).Passed, "clear the entire monster");
+Check(Trap(1,3,2).Passed && Box(1,-0.8f,2).Passed, "leave spent triggers behind");
+var alongside=Choose([Mob(1,-0.3f,2),Box(2,36,0)],4,0,13,1.3f,.26f,7,null,4,false);
+Check(alongside.Aim>=2, "do not turn back through a nearby monster");
+var curve=Choose([Mob(1,42,0)],5,0,12,1.3f,.26f,7,null,5,false,inside:7);
+Check(curve.Aim>5, "prefer a clear inside line");
+var unsafeCurve=Choose([Mob(1,40,6)],3,0,12,1.3f,.26f,7,null,3,false,inside:7);
+Check(unsafeCurve.Aim < 4, "do not buy a shortcut through a monster");
 var leads = new Dictionary<ulong,float>{{1,6},{2,7},{3,10}};
 ulong Jump(List<Target> o, params ulong[] done) => JumpTarget(o,3,0,3,12,1.3f,.2f,false,leads,[..done]);
 Check(Jump([Trap(1,3,3),Mob(2,7,3,true)])==2, "passed panel cannot hide monster");
@@ -226,6 +255,32 @@ void Replay(string file)
         if(!newSeen){if(wasActive)priorBurst++;else noChance++;}
     }
     Console.WriteLine($"Logged races={count} old trigger windows={oldEligible} new={firstNew} below35={below35} no observed window={noChance} already active={priorBurst}");
+    var tablets=Path.ChangeExtension(file,"tablets");
+    if (File.Exists(tablets))
+    {
+        // Anonymous input is episode, milliseconds relative to use, progress, stamina.
+        // t=0 marks use. Positive times include only samples from the confirmed buff.
+        foreach (var group in File.ReadLines(tablets).GroupBy(l=>l.Split(',')[0]))
+        {
+            pace.Reset();
+            var fired=false;
+            foreach (var row in group)
+            {
+                var f=row.Split(',');
+                var offset=long.Parse(f[1]);
+                var nowMs=20000+offset;
+                if (offset==0) { pace.UsedTablet(nowMs);continue; }
+                var p=float.Parse(f[2]); var s=float.Parse(f[3]);
+                var plan=pace.Update(p,s,nowMs,offset>0,false,false,false,true,tireless:offset>0);
+                if (!plan.Super || offset<0) continue;
+                if (plan.Cost>s || p<70) throw new Exception("early or unfunded tablet sprint");
+                Console.WriteLine($"Tablet {group.Key} eligible at {p:F1}, stamina={s:F1} required={plan.Cost:F1}");
+                fired=true;
+                break;
+            }
+            if (!fired) Console.WriteLine($"Tablet {group.Key} no eligible sample");
+        }
+    }
     var path=Path.ChangeExtension(file,"routes");
     if (!File.Exists(path)) return;
     foreach(var line in File.ReadLines(path))
