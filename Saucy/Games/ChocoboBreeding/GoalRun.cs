@@ -31,6 +31,24 @@ internal static class GoalRun
     public static int SpentGil { get; private set; }
     private static int pendingCost;
     private static int priceCap;
+    private static int feedPriceCap;
+    private static int feedLimit;
+    public static bool Leveling { get; private set; }
+    public static int[] TrainingStats { get; private set; } = [];
+    public static int SessionsDone { get; private set; }
+    public static int FeedSpent { get; private set; }
+    public static int FeedBudget => feedPriceCap * feedLimit;
+    public static int[] ConfiguredStats => GoalTraining.Stats(C.ChocoboRacing.AutoTrain == true, RaceChocobo.TrainedStats);
+    public static bool TrainingOnly { get; private set; }
+
+    public static int TrainingLimit(GoalPlanner.Adult? own, int[] stats) =>
+        stats.Length == 0 ? 0 : own == null ? ChocoboBreedingPlan.MaxRank :
+            GoalTraining.Limit(own.Rank, RaceChocobo.Sessions, RaceChocobo.StatPercents, stats);
+
+    public static GoalTraining? NextTraining(int[] stats) =>
+        stats.Length == 0 || !RaceChocobo.IsLoaded ? null :
+            GoalTraining.Next(RaceChocobo.StatPercents, stats, RaceChocobo.Sessions);
+
     public const int MaxCovers = 40;
     public const int MaxPurchases = 40;
 
@@ -38,7 +56,7 @@ internal static class GoalRun
         ? new(0, LevelOnly: true)
         : new(C.ChocoboRacing.GoalColour, RequirePerfect: C.ChocoboRacing.GoalRequirePerfect);
 
-    public static bool RaceOnly(GoalPlanner.Goal target, GoalPlanner.Adult? own) =>
+    public static bool KeepsRacer(GoalPlanner.Goal target, GoalPlanner.Adult? own) =>
         target.LevelOnly || own != null && GoalPlanner.Achieved(own, target);
 
     public static int PermitPrice() =>
@@ -51,7 +69,16 @@ internal static class GoalRun
             ChocoboRacingSession.IsEnabled || GoldSaucerGateRunner.IsRunning || GoldSaucerGameActivity.IsAnyGamePlaying() ||
             Svc.PlayerState.ContentId == 0 || !StableErrand.CanStart) return Text("Paused");
         if (target.Colour != 0 && !RaceChocobo.FeatherColours.Any(c => c.RowId == target.Colour)) return Text("Invalid");
-        if (RaceOnly(target, own)) return own == null ? Text("NoRacer") : null;
+        if (KeepsRacer(target, own) && own == null) return Text("NoRacer");
+        var stats = ConfiguredStats;
+        var unitCap = StableErrand.FeedPriceLimit(stats);
+        if (stats.Length > 0 && unitCap <= 0) return Text("Price");
+        if (KeepsRacer(target, own))
+        {
+            if (NextTraining(stats) is not { Sessions: > 0 } order) return null;
+            var issue = TrainingIssue(new(BreedingStepKind.Train, Number: 1, Training: order), unitCap, unitCap);
+            return issue == null ? null : Text(issue);
+        }
         if (!RaceChocobo.AreBagsLoaded) return Text("Unknown");
         if (!RaceChocobo.CanCover) return RaceChocobo.UnlockCoveringText;
         if (!MappingTheRealm.IsInstalled) return Text("Nav");
@@ -61,24 +88,44 @@ internal static class GoalRun
 
     public static string Text(string key) => GamesStrings.ResourceManager.GetString("Goal" + key, GamesStrings.Culture) ?? key;
 
-    public static void Begin(GoalPlanner.Goal target, GoalPlanner.Adult? shown, bool allowCurrent)
+    public static void Begin(GoalPlanner.Goal target, GoalPlanner.Adult? shown, bool allowCurrent, bool trainingOnly = false)
     {
         var own = RaceChocobo.ReadAdult();
         if (Blocker(target, own) != null || (own == null) != (shown == null) ||
             own != null && (!GoalPlanner.Same(own.Stock, shown!.Stock) || own.ActualMask != shown.ActualMask)) return;
-        var justRace = RaceOnly(target, own);
-        if (!justRace && own != null && !allowCurrent) return;
+        var keepRacer = KeepsRacer(target, own);
+        if (!keepRacer && own != null && !allowCurrent) return;
+        if (trainingOnly && (!keepRacer || NextTraining(ConfiguredStats) is not { Sessions: > 0 })) return;
+        Initialize(target, own, allowCurrent, trainingOnly, ConfiguredStats);
+        BreedingRun.StartGoal();
+    }
+
+    // A direct pedigree run has just registered its G9. Continue with the same
+    // protected leveling process as a colour match or an existing racer.
+    internal static void RaiseRegisteredBird(GoalPlanner.Adult own, int[] stats) =>
+        Initialize(new(0, LevelOnly: true), own, false, false, stats);
+
+    private static void Initialize(GoalPlanner.Goal target, GoalPlanner.Adult? own,
+        bool allowCurrent, bool trainingOnly, int[] stats)
+    {
         var cfg = C.ChocoboRacing;
+        var keepRacer = KeepsRacer(target, own);
         owner = Svc.PlayerState.ContentId;
         goal = target;
-        canRetire = !justRace && (own == null || allowCurrent);
+        Leveling = keepRacer;
+        TrainingOnly = trainingOnly;
+        TrainingStats = stats;
+        feedPriceCap = StableErrand.FeedPriceLimit(TrainingStats);
+        feedLimit = TrainingLimit(keepRacer ? own : null, TrainingStats);
+        if (trainingOnly) feedLimit = Math.Min(feedLimit, RaceChocobo.Sessions);
+        SessionsDone = FeedSpent = 0;
+        canRetire = !keepRacer && (own == null || allowCurrent);
         expectedRacer = own?.Stock;
-        CoversLeft = justRace ? 0 : Math.Clamp(cfg.GoalCoverLimit, 1, MaxCovers);
-        PurchasesLeft = justRace ? 0 : Math.Clamp(cfg.GoalBuyLimit, 0, MaxPurchases);
+        CoversLeft = keepRacer ? 0 : Math.Clamp(cfg.GoalCoverLimit, 1, MaxCovers);
+        PurchasesLeft = keepRacer ? 0 : Math.Clamp(cfg.GoalBuyLimit, 0, MaxPurchases);
         priceCap = PurchasesLeft > 0 ? PermitPrice() : 0;
         SpentGil = SpentMgp = pendingCost = 0;
         Notice = "";
-        BreedingRun.StartGoal();
     }
 
     public static int RequiredSlots(BreedingStep step) =>
@@ -88,6 +135,8 @@ internal static class GoalRun
     {
         Current = null;
         owner = 0;
+        Leveling = TrainingOnly = false;
+        TrainingStats = [];
         expectedRacer = null;
         afterRetirement = null;
         canRetire = false;
@@ -101,6 +150,37 @@ internal static class GoalRun
             GoalPlanner.Same(selected, own.Stock) && GoalPlanner.Same(expectedRacer, own.Stock) &&
             own.Rank >= 40 && own.ActualMask >= 0 && !GoalPlanner.Achieved(own, goal) &&
             GoalPlanner.CanFollow(afterRetirement, RaceChocobo.CheckSlot) && CanFundFollowUp();
+    }
+
+    private static string? TrainingIssue(BreedingStep step, int unitCap, int remaining)
+    {
+        if (!RaceChocobo.AreBagsLoaded) return "Unknown";
+        if (!StableErrand.TryGetCost(step, out var cost)) return "Price";
+        var issue = GoalTraining.PurchaseBlocker(cost, unitCap, remaining,
+            cost == 0 || RaceChocobo.HasSpace(), cost == 0 || StableErrand.CanAfford(step, cost));
+        if (issue != null) return issue;
+        return !MappingTheRealm.IsInstalled && (cost > 0 || !StableErrand.IsAtTrainer) ? "Nav" : null;
+    }
+
+    private static bool SameRacer(GoalPlanner.Adult? own) =>
+        SamePlayer && Leveling && own != null && expectedRacer != null &&
+        GoalPlanner.Same(expectedRacer, own.Stock) && GoalPlanner.Achieved(own, goal);
+
+    public static bool CanTrain(BreedingStep step, uint item, bool buy)
+    {
+        if (Current?.Step != step || step.Training is not { Sessions: > 0 } order || SessionsDone >= feedLimit ||
+            !SameRacer(RaceChocobo.ReadAdult()) || NextTraining(TrainingStats) != order ||
+            RaceChocobo.FeedId(order.Stat) != item || !RaceChocobo.AreBagsLoaded) return false;
+        if (!buy) return StableErrand.Count(item) > 0;
+        var price = StableErrand.PriceOf(item);
+        return StableErrand.Count(item) == 0 && price > 0 && GoalTraining.PurchaseBlocker(price, feedPriceCap,
+            FeedBudget - FeedSpent, RaceChocobo.HasSpace(), StableErrand.CanAfford(step, price)) == null;
+    }
+
+    public static void RecordFeedPurchase(int price)
+    {
+        FeedSpent += price;
+        SpentMgp += price;
     }
 
     public static bool CanBuy(BreedingStep step)
@@ -131,13 +211,17 @@ internal static class GoalRun
         var own = RaceChocobo.ReadAdult();
         if ((own == null) != (expectedRacer == null) || own != null && !GoalPlanner.Same(own.Stock, expectedRacer!))
             return Halt("Changed");
-        var justRace = RaceOnly(goal, own);
-        if (!justRace && (!RaceChocobo.CanCover || !RaceChocobo.AreBagsLoaded || !MappingTheRealm.IsInstalled))
+        var keepRacer = KeepsRacer(goal, own);
+        if (Leveling && !keepRacer) return Halt("Changed");
+        Leveling = keepRacer;
+        if (Leveling) canRetire = false;
+        if (!keepRacer && (!RaceChocobo.CanCover || !RaceChocobo.AreBagsLoaded || !MappingTheRealm.IsInstalled))
             return Halt("Unknown");
-        if (!justRace) RaceChocobo.RefreshForms();
-        var forms = justRace ? Array.Empty<BreedingForm>() : RaceChocobo.GetForms();
+        if (!keepRacer) RaceChocobo.RefreshForms();
+        var forms = keepRacer ? Array.Empty<BreedingForm>() : RaceChocobo.GetForms();
         var board = GoalPlanner.Assess(forms, goal);
-        var choice = GoalPlanner.Next(own, forms, board, goal, DateTime.Now, CoversLeft, PurchasesLeft, canRetire);
+        var choice = GoalPlanner.Next(own, forms, board, goal, DateTime.Now, CoversLeft, PurchasesLeft, canRetire,
+            keepRacer ? NextTraining(TrainingStats) : null, TrainingOnly);
         Current = choice;
         var step = choice.Step;
         afterRetirement = choice.AfterRetirement;
@@ -148,6 +232,12 @@ internal static class GoalRun
             return null;
         }
         if (step.Kind == BreedingStepKind.Race) return step;
+        if (step.Training != null)
+        {
+            if (SessionsDone >= feedLimit || !SameRacer(own)) return Halt("TrainingStopped");
+            var issue = TrainingIssue(step, feedPriceCap, FeedBudget - FeedSpent);
+            return issue == null ? step : Halt(issue);
+        }
         if (!RaceChocobo.HasSpace(RequiredSlots(step))) return Halt("Full");
         if (step.Kind is BreedingStepKind.BuyPermission or BreedingStepKind.Cover &&
             (!StableErrand.TryGetCost(step, out pendingCost) || pendingCost <= 0 ||
@@ -180,9 +270,16 @@ internal static class GoalRun
     public static bool Complete(BreedingStep step)
     {
         if (!SamePlayer || !RaceChocobo.AreBagsLoaded || !RaceChocobo.IsLoaded) return false;
+        var own = RaceChocobo.ReadAdult();
+        if (step.Training is { } order)
+        {
+            if (!SameRacer(own) || Current?.Step != step || !StableErrand.TrainingConfirmed(order)) return false;
+            SessionsDone++;
+            Svc.Log.Information($"[ChocoboBreeding] Training confirmed stat={order.Stat} remaining={RaceChocobo.Sessions} sessions={SessionsDone} feedMgp={FeedSpent}");
+            return true;
+        }
         RaceChocobo.RefreshForms();
         var forms = RaceChocobo.GetForms();
-        var own = RaceChocobo.ReadAdult();
         switch (step.Kind)
         {
             case BreedingStepKind.Register:

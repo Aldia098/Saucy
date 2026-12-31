@@ -116,12 +116,16 @@ internal static unsafe class RaceChocobo
         field ??= [.. Enumerable.Range(0, 5).Select(stat => Svc.Data.GetExcelSheet<RacingChocoboItem>()
             .First(row => row.Category == FeedCategory && row.Unknown0 == stat && row.Unknown1 == BestFeedGrade).Item.RowId)];
 
-    private static int[] StatPercents =>
+    public static int Sessions => IsLoaded ? Manager->SessionsAvailable : 0;
+
+    public static int[] StatPercents =>
         IsLoaded ? [Manager->MaximumSpeed, Manager->Acceleration, Manager->Endurance, Manager->Stamina, Manager->Cunning] : [100, 100, 100, 100, 100];
 
     private static readonly int[] RecommendedStats = [0, 1, 2, 3, 4];
 
-    public static IReadOnlyCollection<int> TrainedStats => C.ChocoboRacing.TrainRecommendedStats ? RecommendedStats : C.ChocoboRacing.TrainedStats;
+    public static IReadOnlyCollection<int> TrainedStats => C.ChocoboRacing.AutoTrain == false ? [] :
+        C.ChocoboRacing.TrainRecommendedStats || C.ChocoboRacing.AutoTrain == true && C.ChocoboRacing.TrainedStats.Count == 0
+            ? RecommendedStats : C.ChocoboRacing.TrainedStats;
 
     public static int[] TrainingPlan =>
         ChocoboBreedingPlan.PlanTraining(StatPercents, TrainedStats, IsLoaded ? Manager->SessionsAvailable : 0);

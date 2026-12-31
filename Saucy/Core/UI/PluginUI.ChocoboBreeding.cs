@@ -15,7 +15,6 @@ namespace Saucy;
 
 public unsafe partial class PluginUI
 {
-    private const uint NoRaceChocoboText = 9399;
     private static string nameSearch = string.Empty;
 
     private static string ChocoboDataMissingText =>
@@ -24,99 +23,61 @@ public unsafe partial class PluginUI
     private static void DrawChocoboBreedingPanel()
     {
         RaceChocobo.RequestIfMissing();
-        if (!GoalRun.Active && (BreedingRun.IsRunning || StableErrand.IsRunning || PermissionDiscard.IsRunning))
-        {
-            if (PermissionDiscard.IsRunning && !BreedingRun.IsRunning) DrawDiscardOldForms();
-            else DrawBreedingSteps();
-            if (RaceChocobo.AreBagsLoaded && !PermissionDiscard.IsRunning)
-                DrawStarForecast(StableErrand.CurrentStep, 1, RaceChocobo.GetForms(), new(0));
-            return;
-        }
-
         SaucyTheme.DrawSection(GoalRun.Text("Title"), null, DrawGoalBreeding);
-        if (!GoalRun.Active)
-            ImGuiLayout.DrawCollapsingSection(GoalRun.Text("Manual"), "ManualBreeding", ImGuiTreeNodeFlags.None, DrawManualBreeding);
+        if (!RaceChocobo.IsLoaded) return;
+        if (RaceChocobo.Progress.Rank > 0)
+            DrawRaceAttributes();
+
+        if (BreedingRun.IsRunning || StableErrand.IsRunning || PermissionDiscard.IsRunning || !RaceChocobo.AreBagsLoaded) return;
+        var forms = RaceChocobo.GetForms();
+        if (forms.Count > 0)
+            ImGuiLayout.DrawCollapsingSection($"{GamesStrings.FormsInYourBags}   ·   {forms.Count}", "RacerForms",
+                ImGuiTreeNodeFlags.None, () => { DrawBreedingForms(); DrawDiscardOldForms(); });
     }
 
-    private static void DrawManualBreeding()
+    private static void DrawSingleSteps()
     {
-        SaucyTheme.DrawSection(GamesStrings.NextStep, null, DrawBreedingSteps);
-        SaucyTheme.DrawSection(GamesStrings.Options, null, DrawBreedingOptions);
-        SaucyTheme.DrawSection(GamesStrings.YourChocobo, null, DrawRaceChocobo);
-        SaucyTheme.DrawSection(GamesStrings.FormsInYourBags, null, DrawBreedingForms);
-    }
-
-    private static void DrawBreedingSteps()
-    {
-        if (BreedingRun.IsRunning)
+        var steps = RaceChocobo.GetSteps().Where(step => step.Kind is not
+            (BreedingStepKind.Train or BreedingStepKind.Done or BreedingStepKind.Wait or BreedingStepKind.PraiseDressage)).ToList();
+        if (steps.Count == 0) return;
+        ImGuiLayout.DrawCollapsingSection(GoalRun.Text("Single"), "RacerSingleStep", ImGuiTreeNodeFlags.None, () =>
         {
-            ImGui.TextWrapped(Loc.T(BreedingRun.Status));
-            if (Widgets.DangerButton($"{GamesStrings.Stop}###SaucyBreedingRunStop"))
+            if (steps.Any(s => s.Kind == BreedingStepKind.Retire))
             {
-                BreedingRun.Stop();
-            }
-
-            return;
-        }
-
-        if (StableErrand.IsRunning)
-        {
-            ImGui.TextUnformatted(Loc.T(StableErrand.Status));
-            if (Widgets.DangerButton($"{GamesStrings.Stop}###SaucyStableStop"))
-            {
-                StableErrand.Stop();
-            }
-
-            return;
-        }
-
-        if (!RaceChocobo.IsLoaded)
-        {
-            ImGui.TextDisabled(ChocoboDataMissingText);
-            return;
-        }
-
-        DrawBreedingRunStart();
-        DrawDiscardOldForms();
-        if (!RaceChocobo.CanCover)
-        {
-            ImGui.TextWrapped(RaceChocobo.UnlockCoveringText);
-        }
-
-        var offered = false;
-        foreach (var step in RaceChocobo.GetSteps())
-        {
-            if (step.Kind == BreedingStepKind.UnlockCovering)
-            {
-                using var disabled = ImRaii.Disabled(!Questionable.IsInstalled || Questionable.IsQuestingNow());
-                if (ImGui.Button($"{GamesStrings.LetQuestionableDoTheQuest}###SaucyCoveringQuest"))
+                var retire = RaceCfg.RetireAutomatically;
+                if (Widgets.SwitchRow(GamesStrings.AnswerTheRetiringQuestionsForMe, ref retire, GamesStrings.AnswerTheRetiringQuestionsForMeHelp))
                 {
-                    RaceChocobo.TryStartCoveringQuest();
-                }
-
-                continue;
-            }
-
-            if (step.Kind != BreedingStepKind.Race)
-            {
-                ImGui.TextWrapped(RaceChocobo.Describe(step));
-                if (!offered && StableErrand.TryGetCost(step, out var cost))
-                {
-                    offered = true;
-                    DrawStableErrand(step, cost);
+                    RaceCfg.RetireAutomatically = retire;
+                    C.Save();
                 }
             }
-            else if (ChocoboRacingSession.IsEnabled && RaceCfg.RankGoal > 0)
+
+            var offered = false;
+            foreach (var step in steps)
             {
-                ImGui.TextUnformatted(Loc.Format(GamesStrings.RaceUntilRankX, RaceCfg.RankGoal));
-                ImGui.SameLine();
-                ImGui.TextDisabled(Loc.T(ChocoboRacingSession.Status));
+                if (step.Kind == BreedingStepKind.UnlockCovering)
+                {
+                    using var disabled = ImRaii.Disabled(!Questionable.IsInstalled || Questionable.IsQuestingNow());
+                    if (ImGui.Button($"{GamesStrings.LetQuestionableDoTheQuest}###SaucyCoveringQuest"))
+                        RaceChocobo.TryStartCoveringQuest();
+                }
+                else if (step.Kind == BreedingStepKind.Race)
+                {
+                    using var disabled = ImRaii.Disabled(ChocoboRacingSession.IsEnabled);
+                    if (ImGui.Button($"{RaceChocobo.Describe(step)}###SaucyRaceUntilRank"))
+                        ChocoboRacingSession.SetEnabled(true, step.Number);
+                }
+                else
+                {
+                    ImGui.TextWrapped(RaceChocobo.Describe(step));
+                    if (!offered && StableErrand.TryGetCost(step, out var cost))
+                    {
+                        offered = true;
+                        DrawStableErrand(step, cost);
+                    }
+                }
             }
-            else if (ImGui.Button($"{RaceChocobo.Describe(step)}###SaucyRaceUntilRank"))
-            {
-                ChocoboRacingSession.SetEnabled(true, step.Number);
-            }
-        }
+        });
     }
 
     private static void DrawDiscardOldForms()
@@ -143,20 +104,26 @@ public unsafe partial class PluginUI
         }
     }
 
-    private static void DrawBreedingRunStart()
+    private static void DrawPedigreePlan()
     {
+        ImGuiLayout.DrawCollapsingSection(GoalRun.Text("BreedSettings"), "PedigreeSettings", ImGuiTreeNodeFlags.None, DrawBreedingOptions);
+        if (!RaceChocobo.AreBagsLoaded) { ImGui.TextDisabled(GoalRun.Text("Unknown")); return; }
+        var step = BreedingRun.UpcomingStep;
+        if (step != null)
+        {
+            DrawStarForecast(step, 1, RaceChocobo.GetForms(), new(0));
+            ImGui.TextWrapped($"{GamesStrings.NextStep}   {RaceChocobo.Describe(step)}");
+        }
+        if (!MappingTheRealm.IsInstalled) SaucyTheme.TextWarningWrapped(GoalRun.Text("Nav"));
+        if (!RaceChocobo.CanCover) ImGui.TextWrapped(RaceChocobo.UnlockCoveringText);
+        var (mgp, gil, manuals) = BreedingRun.EstimateCosts();
+        ImGui.TextWrapped(Loc.Format(GamesStrings.BreedingRunCostsXMGPYGilZForManuals, mgp.ToString("N0"), gil.ToString("N0"), manuals.ToString("N0")));
+        SaucyTheme.TextWarningWrapped(GoalRun.Text("ProgressWarning"));
         using (ImRaii.Disabled(!BreedingRun.CanStart))
         {
-            if (Widgets.PrimaryButton($"{GamesStrings.BreedToPedigree9Automatically}###SaucyBreedingRun"))
-            {
-                BreedingRun.Start();
-            }
+            if (Widgets.PrimaryButton($"{GoalRun.Text("Start")}###StartGoalRun")) BreedingRun.Start();
         }
-
-        var (mgp, gil, manuals, feed) = BreedingRun.EstimateCosts();
-        Widgets.HelpMarker(
-            $"{GamesStrings.BreedToPedigree9AutomaticallyHelp}\n\n{Loc.Format(GamesStrings.BreedingRunCostsXMGPYGilZForManuals, mgp.ToString("N0"), gil.ToString("N0"), manuals.ToString("N0"))}" +
-            (feed > 0 ? $"\n{Loc.Format(GamesStrings.FeedTrainingUpToXMGP, feed.ToString("N0"))}" : string.Empty));
+        Widgets.HelpMarker(GamesStrings.BreedToPedigree9AutomaticallyHelp);
     }
 
     private static void DrawStableErrand(BreedingStep step, int cost)
@@ -173,13 +140,6 @@ public unsafe partial class PluginUI
 
     private static void DrawBreedingOptions()
     {
-        var retire = RaceCfg.RetireAutomatically;
-        if (Widgets.SwitchRow(GamesStrings.AnswerTheRetiringQuestionsForMe, ref retire, GamesStrings.AnswerTheRetiringQuestionsForMeHelp))
-        {
-            RaceCfg.RetireAutomatically = retire;
-            C.Save();
-        }
-
         var permissions = RaceCfg.PermissionsPerPedigree;
         if (Widgets.NumberRow(GamesStrings.CoveringPermissionsToCompare, ref permissions, 1, 20, help: GamesStrings.CoveringPermissionsToCompareHelp))
         {
@@ -209,31 +169,6 @@ public unsafe partial class PluginUI
         }
 
         DrawNewChocoboName();
-
-        ImGui.TextUnformatted(GamesStrings.FeedTrainingAtPedigree9);
-        Widgets.HelpMarker(GamesStrings.FeedTrainingAtPedigree9Help);
-        var recommended = RaceCfg.TrainRecommendedStats;
-        if (Widgets.CheckRow(GamesStrings.RecommendedAllStatsEvenly, ref recommended))
-        {
-            RaceCfg.TrainRecommendedStats = recommended;
-            C.Save();
-        }
-
-        using var disabled = ImRaii.Disabled(recommended);
-        for (var stat = 0; stat < 5; stat++)
-        {
-            var train = RaceChocobo.TrainedStats.Contains(stat);
-            if (Widgets.CheckRow(StatName(stat), ref train))
-            {
-                RaceCfg.TrainedStats.Remove(stat);
-                if (train)
-                {
-                    RaceCfg.TrainedStats.Add(stat);
-                }
-
-                C.Save();
-            }
-        }
     }
 
     private static void DrawNewChocoboName()
@@ -284,37 +219,39 @@ public unsafe partial class PluginUI
         return picked;
     }
 
-    private static void DrawRaceChocobo()
+    private static void DrawRacerProgress(GoalPlanner.Adult? own)
     {
-        if (!RaceChocobo.IsLoaded)
-        {
-            ImGui.TextDisabled(ChocoboDataMissingText);
-            return;
-        }
-
+        if (own == null) return;
+        DrawRacerInfo(own);
         var manager = RaceChocoboManager.Instance();
-        if (manager->Rank == 0)
-        {
-            ImGui.TextDisabled(Svc.Data.GetExcelSheet<Addon>().GetRow(NoRaceChocoboText).Text.ToString());
-            return;
-        }
+        var exp = manager->ExperienceCurrent;
+        var max = manager->ExperienceMax;
+        var finished = own.Rank >= ChocoboBreedingPlan.MaxRank;
+        var label = finished ? "Lv.50" : Loc.Format(GoalRun.Text("Experience"), own.Rank, own.Rank + 1, exp, max);
+        ImGui.ProgressBar(finished ? 1f : max > 0 ? (float)exp / max : 0f, new Vector2(-1, 0), label);
+    }
 
+    private static void DrawRaceAttributes()
+    {
+        var manager = RaceChocoboManager.Instance();
         var rating = manager->GetRating();
-        ImGui.TextUnformatted(Loc.Format(GamesStrings.RankXExpYOfZ, manager->Rank, manager->ExperienceCurrent, manager->ExperienceMax));
-        ImGui.TextUnformatted(Loc.Format(GamesStrings.PedigreeXRatingYClassZ, manager->GetPedigreeLevel(), rating, RaceClassName(rating)));
-        ImGui.TextUnformatted(Loc.Format(GamesStrings.TrainingSessionsLeftX, manager->SessionsAvailable));
-        ImGui.TextUnformatted($"{GamesStrings.Abilities}: {RaceChocobo.AbilityName(manager->AbilityHereditary)}, {RaceChocobo.AbilityName(manager->AbilityLearned)}");
+        ImGui.Separator();
+        ImGui.TextWrapped($"{Loc.Format(GamesStrings.PedigreeXRatingYClassZ, manager->GetPedigreeLevel(), rating, RaceClassName(rating))}   ·   " +
+            $"{RaceChocobo.AbilityName(manager->AbilityHereditary)} / {RaceChocobo.AbilityName(manager->AbilityLearned)}");
 
         RaceChocoboAttributeValues current, maximum, stars;
         manager->GetAttributesCurrent(&current);
         manager->GetAttributesMaximum(&maximum);
         manager->GetAttributesStars(&stars);
-        using var table = ImRaii.Table("###SaucyChocoboStats", 3, ImGuiTableFlags.SizingFixedFit);
+        using var table = ImRaii.Table("###SaucyChocoboStats", 3, ImGuiTableFlags.SizingStretchProp);
         if (!table)
         {
             return;
         }
 
+        ImGui.TableSetupColumn("##Stat", ImGuiTableColumnFlags.WidthFixed);
+        ImGui.TableSetupColumn("##Stars", ImGuiTableColumnFlags.WidthFixed);
+        ImGui.TableSetupColumn("##Value", ImGuiTableColumnFlags.WidthStretch);
         for (var i = 0; i < 5; i++)
         {
             ImGui.TableNextColumn();
@@ -324,7 +261,7 @@ public unsafe partial class PluginUI
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(StarText((int)stars.Values[i] + 1));
             ImGui.TableNextColumn();
-            ImGui.ProgressBar((float)current.Values[i] / Math.Max(1, maximum.Values[i]), new Vector2(160, 0) * ImGuiHelpers.GlobalScale,
+            ImGui.ProgressBar((float)current.Values[i] / Math.Max(1, maximum.Values[i]), new Vector2(-1, 0),
                 $"{current.Values[i]} / {maximum.Values[i]}");
         }
     }

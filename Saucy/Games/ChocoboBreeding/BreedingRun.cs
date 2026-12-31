@@ -19,7 +19,8 @@ internal static class BreedingRun
     private const long StepDelayMs = 500;
     private const long QuestIdleMs = 10000;
     private const int SessionsPerTrip = 10;
-    private const int MaxSessionsPerStat = 14;
+    private static ulong pedigreeOwner;
+    private static int[] finalStats = [];
 
     private static readonly HashSet<BreedingStepKind> paid = [];
     private static BreedingStep? errand;
@@ -64,7 +65,7 @@ internal static class BreedingRun
 
     public static void DiscardOldForms() => PermissionDiscard.Start(ChocoboBreedingPlan.OldForms(RaceChocobo.GetForms()));
 
-    public static (int Mgp, int Gil, int Manuals, int Feed) EstimateCosts()
+    public static (int Mgp, int Gil, int Manuals) EstimateCosts()
     {
         var first = RaceChocobo.BestPedigree;
         var mgp = 0;
@@ -77,8 +78,7 @@ internal static class BreedingRun
             chocobos++;
         }
 
-        return (mgp, gil, chocobos * StableErrand.PriceOf(RaceChocobo.DressageManual),
-            Math.Min(ChocoboBreedingPlan.MaxRank, RaceChocobo.TrainedStats.Count * MaxSessionsPerStat) * StableErrand.PriceOf(RaceChocobo.FeedId(0)));
+        return (mgp, gil, chocobos * StableErrand.PriceOf(RaceChocobo.DressageManual));
     }
 
     public static void ForgetPayments()
@@ -111,6 +111,8 @@ internal static class BreedingRun
         }
 
         startedByGateRunner = byGateRunner;
+        pedigreeOwner = byGateRunner ? 0 : Svc.PlayerState.ContentId;
+        finalStats = byGateRunner ? [] : GoalTraining.Stats(RaceChocobo.TrainedStats.Count > 0, RaceChocobo.TrainedStats);
         if (!byGateRunner)
         {
             ForgetPayments();
@@ -137,9 +139,9 @@ internal static class BreedingRun
         raceGoal = tries = 0;
         waitUntil = questActiveAt = 0;
         triedGates = startedByGateRunner = false;
-        Status = GoalRun.Text("Ready");
+        Status = GoalRun.Text(GoalRun.Leveling ? "Preparing" : "Ready");
         IsRunning = true;
-        Svc.Log.Information($"[ChocoboBreeding] Target run colour={C.ChocoboRacing.GoalColour} covers={GoalRun.CoversLeft} purchases={GoalRun.PurchasesLeft}");
+        Svc.Log.Information($"[ChocoboBreeding] Target run colour={C.ChocoboRacing.GoalColour} covers={GoalRun.CoversLeft} purchases={GoalRun.PurchasesLeft} training={GoalRun.TrainingStats.Length} feedLimit={GoalRun.FeedBudget}");
     }
 
     public static void Stop()
@@ -151,6 +153,8 @@ internal static class BreedingRun
 
         IsRunning = false;
         GoalRun.End();
+        pedigreeOwner = 0;
+        finalStats = [];
         if (errand != null && StableErrand.Spent > 0)
         {
             MarkPaid(errand);
@@ -191,7 +195,8 @@ internal static class BreedingRun
             return;
         }
 
-        if (!Svc.ClientState.IsLoggedIn || GoalRun.Active && !GoalRun.SamePlayer)
+        if (!Svc.ClientState.IsLoggedIn || GoalRun.Active && !GoalRun.SamePlayer ||
+            pedigreeOwner != 0 && Svc.PlayerState.ContentId != pedigreeOwner)
         {
             Stop();
             return;
@@ -265,7 +270,7 @@ internal static class BreedingRun
             if (verifyUntil == 0) verifyUntil = now + 5000;
             if (StableErrand.Result != ErrandResult.Done || now >= verifyUntil)
             {
-                StopWith(GoalRun.Text("Changed"));
+                StopWith(GoalRun.Text(step.Training == null ? "Changed" : "TrainingStopped"));
                 return;
             }
             if (now < waitUntil) return;
@@ -291,6 +296,8 @@ internal static class BreedingRun
                 {
                     paid.Clear();
                     permissionsBought = 0;
+                    if (pedigreeOwner != 0 && RaceChocobo.ReadAdult() is { Stock.Pedigree: ChocoboBreedingPlan.MaxPedigree } own)
+                        GoalRun.RaiseRegisteredBird(own, finalStats);
                 }
 
                 if (step.Kind == BreedingStepKind.Cover && C.ChocoboRacing.DiscardLeftoverPermissions &&
@@ -346,7 +353,8 @@ internal static class BreedingRun
                 return true;
             }
 
-            Status = $"{Loc.Format(GamesStrings.RaceUntilRankX, raceGoal)}: {Loc.T(ChocoboRacingSession.Status)}";
+            Status = GoalRun.Leveling ? Loc.T(ChocoboRacingSession.Status)
+                : $"{Loc.Format(GamesStrings.RaceUntilRankX, raceGoal)}: {Loc.T(ChocoboRacingSession.Status)}";
             return false;
         }
 
@@ -383,8 +391,12 @@ internal static class BreedingRun
         {
             if (GoalRun.Active)
             {
-                Stop();
-                return;
+                if (pedigreeOwner == 0 || GoalRun.Current?.Reason != GoalPlanner.Reason.Finished || !IsCleanupPending())
+                {
+                    Stop();
+                    return;
+                }
+                GoalRun.End();
             }
             if (IsCleanupPending())
             {
@@ -430,6 +442,7 @@ internal static class BreedingRun
         if (step.Kind == BreedingStepKind.Race)
         {
             raceGoal = step.Number;
+            if (GoalRun.Leveling) Status = GoalRun.Text("Level");
             ChocoboRacingSession.SetEnabled(true, raceGoal, startedByBreedingRun: true);
             return;
         }

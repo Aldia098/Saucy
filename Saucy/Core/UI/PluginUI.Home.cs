@@ -22,8 +22,8 @@ public partial class PluginUI
 
     private const int ScheduleRows = 5;
 
-    private static readonly Page BreedingTile = new(NavItem.ChocoboBreeding, "", ModuleDisplayNames.ChocoboBreeding, FontAwesomeIcon.Egg,
-        "Breed to pedigree 9 automatically", new(static () => ChocoboBreeding.BreedingRun.IsRunning, static _ => ChocoboBreeding.BreedingRun.Stop()));
+    private static readonly Page BreedingTile = new(NavItem.ChocoboBreeding, "", "Race chocobo", FontAwesomeIcon.Egg,
+        "Breed, train and race your chocobo", new(static () => ChocoboBreeding.BreedingRun.IsRunning, static _ => ChocoboBreeding.BreedingRun.Stop()));
 
     private static readonly Page[] TriadTiles =
     [

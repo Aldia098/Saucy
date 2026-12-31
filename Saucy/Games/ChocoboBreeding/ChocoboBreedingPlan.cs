@@ -74,7 +74,8 @@ internal sealed record BreedingStep(
     DateTime At = default,
     uint MateSlot = 0,
     BreedingForm? Selected = null,
-    BreedingForm? Partner = null);
+    BreedingForm? Partner = null,
+    GoalTraining? Training = null);
 
 internal static class ChocoboBreedingPlan
 {
@@ -82,7 +83,7 @@ internal static class ChocoboBreedingPlan
     public const int MaxRank = 50;
     public const int RetireRank = 40;
     private const int FullStat = 100;
-    private const int PointsPerSession = 3;
+    internal const int PointsPerSession = 3;
     private const int MaxStars = 4;
 
     public static int TargetRank(int pedigree) => pedigree >= MaxPedigree ? MaxRank : RetireRank;

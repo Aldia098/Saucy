@@ -78,6 +78,7 @@ internal static unsafe class StableErrand
     private static bool refreshWhenFree;
     private static bool picking;
     private static bool exactRegistrationSelected;
+    private static int selectedFeedCount;
     private static bool goalPaymentSent;
     private static bool farewellWarned;
     private static StableAction lastAction;
@@ -99,11 +100,28 @@ internal static unsafe class StableErrand
     public static ErrandResult Result { get; private set; }
 
     public static int Spent => startBudget - budget;
+    public static bool ConfirmingTraining => errand.Training != null && goalPaymentSent && purchaseAt == 0;
 
     public static bool IsAtTrainer =>
         Svc.ClientState.TerritoryType == ChocoboSquare && ObjectHelper.FindNearestByBaseId(Trainer) is { } npc && ObjectHelper.IsInInteractRange(npc);
 
     public static int PriceOf(uint item) => Offers[item].Price;
+
+    public static int FeedPriceLimit(int[] stats)
+    {
+        var max = 0;
+        foreach (var stat in stats)
+        {
+            if (!Offers.TryGetValue(RaceChocobo.FeedId(stat), out var offer) || offer.Price <= 0) return 0;
+            max = Math.Max(max, offer.Price);
+        }
+        return max;
+    }
+
+    public static bool TrainingConfirmed(GoalTraining order) =>
+        goalPaymentSent && errand.Training == order &&
+        order.Confirmed(RaceChocobo.Sessions, RaceChocobo.StatPercents[order.Stat], selectedFeedCount, Count(wantedItem));
+
     public static bool TryPermissionPrice(int grade, bool female, out int price)
     {
         var item = RaceChocobo.PermissionId(grade, female);
@@ -125,6 +143,13 @@ internal static unsafe class StableErrand
                        (step.Kind == BreedingStepKind.UnlearnAbility ? MissingPrice(RaceChocobo.LetheWater) : 0);
                 return true;
             case BreedingStepKind.Train:
+                if (step.Training is { } order)
+                {
+                    var feed = RaceChocobo.FeedId(order.Stat);
+                    if (!Offers.TryGetValue(feed, out var offer) || offer.Price <= 0) return false;
+                    cost = Count(feed) > 0 ? 0 : offer.Price;
+                    return order.Sessions > 0;
+                }
                 cost = RaceChocobo.TrainingPlan.Select((count, stat) => Math.Max(0, count - Count(RaceChocobo.FeedId(stat))) * PriceOf(RaceChocobo.FeedId(stat))).Sum();
                 return RaceChocobo.TrainingPlan.Sum() > 0;
             case BreedingStepKind.BuyPermission:
@@ -186,6 +211,7 @@ internal static unsafe class StableErrand
             BreedingStepKind.BuyFirstForm => RaceChocobo.FirstForm,
             BreedingStepKind.BuyPermission => RaceChocobo.PermissionId(step.Number, step.Female),
             BreedingStepKind.Register => step.FormId,
+            BreedingStepKind.Train when step.Training is { } t => RaceChocobo.FeedId(t.Stat),
             _ => RaceChocobo.DressageManual
         };
         wantedCount = Count(wantedItem) + 1;
@@ -196,6 +222,7 @@ internal static unsafe class StableErrand
         refreshWhenFree = false;
         picking = false;
         exactRegistrationSelected = false;
+        selectedFeedCount = 0;
         goalPaymentSent = false;
         farewellWarned = false;
         CoveringWindow.Reset();
@@ -356,6 +383,8 @@ internal static unsafe class StableErrand
         StableAction.Retire => GoalRun.MatchesActive(errand.Selected) && RaceChocobo.HasSpace(GoalRun.RequiredSlots(errand)),
         StableAction.Collect => errand.Selected is { } proof && proof.ReadyAt <= DateTime.Now && RaceChocobo.CheckSlot(proof),
         StableAction.BuyPermission => GoalRun.CanBuy(errand),
+        StableAction.BuyFeed => buyAmount == 1 && GoalRun.CanTrain(errand, wantedItem, buy: true),
+        StableAction.Train => GoalRun.CanTrain(errand, wantedItem, buy: false),
         _ => false
     };
 
@@ -379,6 +408,11 @@ internal static unsafe class StableErrand
 
     private static StableAction NextTrainingAction()
     {
+        if (errand.Training != null)
+        {
+            return GoalTraining.NextAction(goalPaymentSent, Count(wantedItem));
+        }
+
         var plan = RaceChocobo.TrainingPlan;
         for (var stat = 0; stat < plan.Length; stat++)
         {
@@ -467,7 +501,7 @@ internal static unsafe class StableErrand
             StableAction.Register => NamingWindow.Handle() || (picking && IsBusy() && PickFromBags(SelectChocoboText)),
             StableAction.Teach => picking && IsBusy() && HandleTeaching(),
             StableAction.Retire => IsBusy() && Svc.Targets.Target?.BaseId == Trainer && HandleFarewell(),
-            StableAction.Train => picking && IsBusy() && HandleTraining(),
+            StableAction.Train => picking && IsBusy() && Svc.Targets.Target?.BaseId == Trainer && HandleTraining(),
             _ => false
         };
     }
@@ -536,7 +570,8 @@ internal static unsafe class StableErrand
             StableAction.Retire => RaceChocobo.Progress.Rank >= ChocoboBreedingPlan.RetireRank && RetireDialogue.IsAskingToRetire(prompt),
             StableAction.Unlearn => NamesAbility(prompt, RaceChocobo.AbilityName(RaceChocobo.LearnedAbility)),
             StableAction.Teach => NamesAbility(prompt, RaceChocobo.ManualAbilityName(wantedItem)),
-            StableAction.Train => SelectYesnoHelper.MatchesText(prompt, Svc.Data.GetExcelSheet<Addon>().GetRow(CommenceTrainingText).Text),
+            StableAction.Train => (errand.Training == null || selectedFeedCount > 0 && selectedFeedCount == Count(wantedItem)) &&
+                SelectYesnoHelper.MatchesText(prompt, Svc.Data.GetExcelSheet<Addon>().GetRow(CommenceTrainingText).Text),
             _ => Numbers(prompt).Contains($"{purchasePrice}")
         };
         // Discarding the manual asks with the same ability name in the question.
@@ -547,7 +582,8 @@ internal static unsafe class StableErrand
         }
 
         if (!SelectYesnoHelper.PressYes(yesno)) return;
-        if (GoalRun.Active && action is StableAction.Cover or StableAction.Register or StableAction.Retire or StableAction.BuyPermission)
+        if (GoalRun.Active && action is StableAction.Cover or StableAction.Register or StableAction.Retire
+            or StableAction.BuyPermission or StableAction.BuyFeed or StableAction.Train)
             goalPaymentSent = true;
         if (action == StableAction.Cover)
         {
@@ -601,7 +637,15 @@ internal static unsafe class StableErrand
                     Fail("wrong registration slot");
                     return true;
                 }
-                exactRegistrationSelected = SelectEntry(context, menu, Svc.Data.GetExcelSheet<Addon>().GetRow(entryText).Text.ToString());
+                if (errand.Training != null && (!RaceChocobo.TryFindSlot(wantedItem, out var bagId, out var feedSlot) ||
+                    context->TargetInventoryId != bagId || context->TargetInventorySlotId != feedSlot))
+                {
+                    Fail("wrong training feed slot");
+                    return true;
+                }
+                var selectedItem = SelectEntry(context, menu, Svc.Data.GetExcelSheet<Addon>().GetRow(entryText).Text.ToString());
+                if (selected != null) exactRegistrationSelected = selectedItem;
+                if (errand.Training != null) selectedFeedCount = selectedItem ? Count(wantedItem) : 0;
             }
 
             return true;
@@ -642,9 +686,10 @@ internal static unsafe class StableErrand
     {
         var price = Offers[item].Price;
         var total = price * buyAmount;
-        if (GoalRun.Active && (Svc.Targets.Target?.BaseId != Trader || item != wantedItem || !GoalRun.CanBuy(errand)))
+        if (GoalRun.Active && (Svc.Targets.Target?.BaseId != Trader || item != wantedItem ||
+            !ValidateTarget(lastAction) || total > budget))
         {
-            Fail("the shop or the intended parent changed");
+            Fail("the shop, budget or planned purchase changed");
             return true;
         }
         if (total > budget)
@@ -710,6 +755,16 @@ internal static unsafe class StableErrand
     {
         if (Count(purchaseItem) > purchaseCount)
         {
+            if (errand.Training != null)
+            {
+                if (purchaseItem != wantedItem || Count(purchaseItem) != purchaseCount + 1)
+                {
+                    Fail("unexpected feed delivery");
+                    return false;
+                }
+                GoalRun.RecordFeedPurchase(purchasePrice);
+                goalPaymentSent = false;
+            }
             purchaseAt = 0;
             progressAt = Environment.TickCount64;
             return true;
@@ -832,7 +887,7 @@ internal static unsafe class StableErrand
         (TryGetAddonByName("ShopExchangeCurrency", out shop) && IsAddonReady(shop)) ||
         (TryGetAddonByName("Shop", out shop) && IsAddonReady(shop));
 
-    private static int Count(uint item) => InventoryManager.Instance()->GetInventoryItemCount(item);
+    public static int Count(uint item) => InventoryManager.Instance()->GetInventoryItemCount(item);
 
     private static int MissingPrice(uint item) => Count(item) > 0 ? 0 : Offers[item].Price;
 }
