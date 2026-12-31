@@ -1283,18 +1283,6 @@
   <data name="GoalStarNext" xml:space="preserve">
     <value>下胎五项全 4★ 概率</value>
   </data>
-  <data name="GoalStarFoal" xml:space="preserve">
-    <value>幼鸟登记全 4★ 概率</value>
-  </data>
-  <data name="GoalStarParents" xml:space="preserve">
-    <value>按双亲估算</value>
-  </data>
-  <data name="GoalStarNew" xml:space="preserve">
-    <value>领取后重算</value>
-  </data>
-  <data name="GoalStarUnknown" xml:space="preserve">
-    <value>未记录双亲，领取后重算</value>
-  </data>
   <data name="GoalStarGroup" xml:space="preserve">
     <value>同一对双亲连续配种</value>
   </data>
@@ -1302,24 +1290,12 @@
     <value>至少一次全 4★</value>
   </data>
   <data name="GoalStarActual" xml:space="preserve">
-    <value>已登记 · 4★ 属性</value>
-  </data>
-  <data name="GoalStarPast" xml:space="preserve">
-    <value>最近 10 胎</value>
-  </data>
-  <data name="GoalStarHeader" xml:space="preserve">
-    <value>可领取时间   ·   配种预测 → 领取后重算 → 登记结果</value>
+    <value>满星属性</value>
   </data>
   <data name="GoalStarHelp" xml:space="preserve">
-    <value>按五项独立、等概率继承估算，不限羽色和血统。领鸟后按幼鸟自己的遗传数据重算，登记后显示实际满星项数。</value>
+    <value>根据双亲数据估算，假设五项属性各自独立、等概率继承。五项全 4★ 的概率不受羽色和血统影响。</value>
   </data>
-  <data name="GoalStarLast" xml:space="preserve">
-    <value>上一胎</value>
-  </data>
-  <data name="GoalStarUncertain" xml:space="preserve">
-    <value>暂无可靠数据</value>
-  </data>
-  <data name="GoalStarRetry" xml:space="preserve">
-    <value>补证后重算</value>
+  <data name="GoalRemaining" xml:space="preserve">
+    <value>还可配种 {0} 次   ·   还可补证 {1} 张</value>
   </data>
 </root>

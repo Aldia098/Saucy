@@ -32,6 +32,46 @@ internal static class StarOdds
     public static double Cumulative(double p, int count) =>
         count > 0 ? 1 - Math.Pow(1 - p, count) : 0;
 
+    internal readonly record struct Forecast(double Chance, GoalPlanner.Pair? NextPair);
+
+    // Only the immediate action is eligible. In particular, a pair reserved for
+    // after retirement is not the next action while the bird is still racing.
+    internal static Forecast? ForDisplay(BreedingStep? step, IReadOnlyList<BreedingForm> forms,
+        IReadOnlyList<BreedingStarRecord> history, GoalPlanner.Goal goal)
+    {
+        if (goal.LevelOnly || step != null && step.Kind is not
+            (BreedingStepKind.Cover or BreedingStepKind.Wait or BreedingStepKind.Collect)) return null;
+
+        BreedingForm? proof = null;
+        foreach (var form in forms)
+        {
+            if (form.Kind != FormKind.Proof) continue;
+            if (proof != null) return null;
+            proof = form;
+        }
+
+        // A receipt can arrive before the runner changes from Cover to Wait.
+        // Never substitute another pair's prediction for an unrecorded receipt.
+        if (proof != null)
+            return Find(history, proof) is { Forecast: >= 0 and <= 1 and double chance, Collected: null, FullStats: null }
+                ? new Forecast(chance, null) : null;
+
+        if (step is not { Kind: BreedingStepKind.Cover }) return null;
+        var a = step.Selected;
+        var b = step.Partner;
+        if (a == null && b == null)
+        {
+            // Legacy errands identify the parent by item ID and the mate by slot.
+            var parents = forms.Where(f => f.ItemId == step.FormId && GoalPlanner.CanBreed(f)).Take(2).ToArray();
+            if (parents.Length != 1) return null;
+            a = parents[0];
+            b = forms.FirstOrDefault(f => f.ItemId == step.MateId && f.SlotKey == step.MateSlot);
+        }
+        if (a == null || b == null || a.SlotKey == b.SlotKey ||
+            !forms.Any(f => GoalPlanner.Same(f, a)) || !forms.Any(f => GoalPlanner.Same(f, b))) return null;
+        return GoalPlanner.Evaluate(a, b, goal) is { } pair ? new Forecast(pair.Registered, pair) : null;
+    }
+
     private static string Key(BreedingForm f) =>
         $"{f.ItemId}/{f.Identity}/{f.Pedigree}/{f.Female}/{f.Colour}/{f.Ability}/{string.Concat(f.SireStars ?? [])}/{string.Concat(f.DamStars ?? [])}";
 

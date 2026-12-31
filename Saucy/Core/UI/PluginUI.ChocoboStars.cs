@@ -1,96 +1,45 @@
 using Dalamud.Bindings.ImGui;
 using Saucy.ChocoboBreeding;
+using Saucy.ChocoboRacing;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using static Saucy.ChocoboBreeding.GoalRun;
 
 namespace Saucy;
 
 public unsafe partial class PluginUI
 {
-    private static string StarPercent(double? value) => value switch
-    {
-        > 0.99995 and < 1 => ">99.99%",
-        >= 0 and <= 1 => value.Value.ToString("0.##%"),
-        _ => "—"
-    };
+    private static string StarPercent(double value) =>
+        value is > 0.99995 and < 1 ? ">99.99%" : value.ToString("0.##%");
 
-    private static void DrawStarValue(string label, double? value, string detail)
+    private static void DrawStarForecast(BreedingStep? step, int covers, IReadOnlyList<BreedingForm> forms,
+        GoalPlanner.Goal goal)
     {
-        ImGui.TextColored(HighlightBird, $"{Text(label)}    {StarPercent(value)}");
-        Widgets.HelpMarker($"{detail}\n{Text("StarHelp")}");
-    }
+        if (ChocoboRacingSession.IsEnabled || ChocoboRacingSession.IsInRace) return;
+        if (StarOdds.ForDisplay(step, forms, StarTracker.History, goal) is not { } forecast) return;
+        var label = Text(forecast.NextPair == null ? "StarPrediction" : "StarNext");
+        ImGui.TextColored(HighlightBird, $"{label}    {StarPercent(forecast.Chance)}");
 
-    private static void DrawStarForecast(BreedingStep? action, int covers, IReadOnlyList<BreedingForm> forms)
-    {
-        var history = StarTracker.History;
-        BreedingForm? proof = null;
-        foreach (var form in forms)
+        var detail = Text("StarHelp");
+        if (forecast.NextPair is { } pair)
         {
-            if (form.Kind != FormKind.Proof) continue;
-            if (proof != null)
+            if (goal.Colour != 0)
             {
-                ImGui.TextDisabled(Text("StarUncertain"));
-                return;
+                detail += $"\n{Text("Colour")} {StarPercent(pair.Colour)}";
+                if (goal.RequirePerfect && pair.Grade == 9)
+                    detail += $"    ·    {Text("Chance")} {StarPercent(pair.Success)}";
             }
-            proof = form;
+            var tries = Math.Min(covers, pair.Uses);
+            if (tries > 1)
+                detail += $"\n{Text("StarGroup")} ×{tries}   ·   {Text("StarAny")} {StarPercent(StarOdds.Cumulative(pair.Registered, tries))}";
         }
-        // The receipt always takes precedence over a fresh recommendation, even
-        // when the goal was changed or the automatic run was stopped.
-        if (proof != null)
-        {
-            var recorded = StarOdds.Find(history, proof);
-            if (recorded?.Forecast is { } chance)
-                DrawStarValue("StarPrediction", chance, Text("StarParents"));
-            else ImGui.TextWrapped($"{Text("StarPrediction")}   —   {Text("StarUnknown")}");
-            return;
-        }
-
-        var last = history.FirstOrDefault();
-        if (last is { Collected: { } previous, FullStats: null } &&
-            !(action?.Selected is { Kind: FormKind.Fledgling } selected && StarOdds.ForChild(history, selected) == last))
-            ImGui.TextWrapped($"{Text("StarLast")}   ·   {Text("StarFoal")}   {StarPercent(previous)}");
-
-        switch (action)
-        {
-            case { Kind: BreedingStepKind.Cover, Selected: { } a, Partner: { } b }
-                when GoalPlanner.Evaluate(a, b, new(0)) is { } pair:
-                var tries = Math.Min(covers, pair.Uses);
-                var detail = Text("StarParents");
-                if (tries > 1)
-                    detail += $"\n{Text("StarGroup")} ×{tries}   ·   {Text("StarAny")} {StarPercent(StarOdds.Cumulative(pair.Registered, tries))}";
-                DrawStarValue("StarNext", pair.Registered, detail);
-                break;
-            case { Kind: BreedingStepKind.Register, Selected: { } child }:
-                DrawStarValue("StarFoal", StarOdds.Foal(child), Text("StarNew"));
-                break;
-            case { Kind: BreedingStepKind.BuyPermission }:
-                ImGui.TextDisabled($"{Text("StarNext")}   —   {Text("StarRetry")}");
-                break;
-        }
+        Widgets.HelpMarker(detail);
     }
 
-    private static void DrawStarHistory()
+    private static void DrawRacerInfo(GoalPlanner.Adult? adult)
     {
-        var history = StarTracker.History;
-        if (history.Count == 0) return;
-        ImGuiLayout.DrawCollapsingSection(Text("StarPast"), "BreedingStarHistory", ImGuiTreeNodeFlags.None, () =>
-        {
-            ImGui.TextWrapped(Text("StarHeader"));
-            foreach (var row in history.Take(StarOdds.HistoryLimit))
-            {
-                if (row.ReadyAt is <= 0 or > 253402300799L) continue;
-                var when = DateTimeOffset.FromUnixTimeSeconds(row.ReadyAt).LocalDateTime;
-                var actual = row.FullStats is { } count ? $"{count}/5" : "—";
-                ImGui.TextWrapped($"{when:MM-dd HH:mm}    ·    {StarPercent(row.Forecast)}    →    {StarPercent(row.Collected)}    →    {actual}");
-            }
-        });
-    }
-
-    private static void DrawActualStars(GoalPlanner.Adult? adult)
-    {
-        if (adult is { ActualMask: >= 0 })
-            ImGui.TextWrapped($"{Text("StarActual")}   {StarOdds.FullCount(adult.ActualMask)}/5");
+        if (adult == null) return;
+        var stats = adult.ActualMask < 0 ? "" : $"   ·   {Text("StarActual")} {StarOdds.FullCount(adult.ActualMask)}/5";
+        ImGui.TextWrapped($"{Text("Racer")}   {ColourLabel(adult.Stock.Colour)}   G{adult.Stock.Pedigree}   Lv.{adult.Rank}{stats}");
     }
 }

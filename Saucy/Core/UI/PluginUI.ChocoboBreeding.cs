@@ -28,13 +28,12 @@ public unsafe partial class PluginUI
         {
             if (PermissionDiscard.IsRunning && !BreedingRun.IsRunning) DrawDiscardOldForms();
             else DrawBreedingSteps();
-            if (RaceChocobo.AreBagsLoaded) DrawStarForecast(StableErrand.CurrentStep, 1, RaceChocobo.GetForms());
-            DrawStarHistory();
+            if (RaceChocobo.AreBagsLoaded && !PermissionDiscard.IsRunning)
+                DrawStarForecast(StableErrand.CurrentStep, 1, RaceChocobo.GetForms(), new(0));
             return;
         }
 
         SaucyTheme.DrawSection(GoalRun.Text("Title"), null, DrawGoalBreeding);
-        DrawStarHistory();
         if (!GoalRun.Active)
             ImGuiLayout.DrawCollapsingSection(GoalRun.Text("Manual"), "ManualBreeding", ImGuiTreeNodeFlags.None, DrawManualBreeding);
     }
@@ -349,11 +348,6 @@ public unsafe partial class PluginUI
                 continue;
             }
 
-            if (StarOdds.Foal(form) is { } chance)
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(HighlightBird, $"{GoalRun.Text("Foal")} {StarPercent(chance)}");
-            }
             if (form.Kind != FormKind.Fledgling)
             {
                 ImGui.SameLine();
