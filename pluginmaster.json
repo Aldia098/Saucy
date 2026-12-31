@@ -6,7 +6,7 @@
     "Description": "Automates Gold Saucer games: Triple Triad, GATEs, the arcade machines, Chocobo Racing and Breeding, Doman Mahjong, Keybound Brawler, and Mini and Jumbo Cactpot. Tracks your MGP and stats. Personal build with Chocobo Racing item and ability use.",
     "Changelog": "\u8d5b\u9e1f 2.3.0.18 \u6309\u8d5b\u4e8b\u7fbd\u529b\u7ea7\u548c\u8d5b\u9053\u5e03\u5c40\u533a\u5206\u5b66\u4e60\u8bb0\u5f55\u3002\u4f4e\u901f\u65f6\u77ed\u4fc3\u8865\u901f\uff0c\u51cf\u5c11\u8de8\u9053\u6298\u8fd4\uff0c\u8c03\u6574\u9677\u9631\u8d77\u8df3\u65f6\u673a\uff0c\u5e76\u6309\u7ec8\u76d8\u5b9e\u9645\u524d\u8fdb\u8ddd\u79bb\u4fee\u6b63\u8d85\u7ea7\u51b2\u523a\u9884\u7b97\u3002",
     "InternalName": "Saucy",
-    "AssemblyVersion": "2.3.0.17",
+    "AssemblyVersion": "2.3.0.18",
     "RepoUrl": "https://github.com/Aldia098/Saucy",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
@@ -20,9 +20,9 @@
     ],
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.17/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.17/latest.zip",
-    "DownloadLinkTesting": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.17/latest.zip",
-    "LastUpdate": 1798686147
+    "DownloadLinkInstall": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.18/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.18/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Aldia098/Saucy/releases/download/v2.3.0.18/latest.zip",
+    "LastUpdate": 1798688421
   }
 ]
