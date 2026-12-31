@@ -270,6 +270,72 @@ void CheckCosts()
     Expect(early, pedigreeGoal, 5240, 2950, "cap paired future costs by purchases", buys:1);
 }
 CheckCosts();
+
+void CheckStarOdds()
+{
+    // Rolling four stars on all five traits is independent of colour and target pedigree.
+    Check(StarOdds.Cover(good, acorn) == 0.2109375 && StarOdds.Cover(acorn, good) == 0.2109375,
+        "forecast the registration roll, not carrier or joint colour odds");
+    Check(StarOdds.Cover(good with { Pedigree = 2 }, unverified) == 0.2109375,
+        "mixed pedigrees and unknown colour preserve the star forecast");
+    Check(Evaluate(parent, permit, pedigreeGoal)!.Success == 1 && StarOdds.Cover(parent, permit) == 1.0 / 32,
+        "normal goal still reports all five traits at four stars");
+    Check(StarOdds.Cover(white, zero) == 0 && StarOdds.Cover(parent, offColour) == 1, "known zero and certainty");
+    Check(StarOdds.Cover(good, white) == null && StarOdds.Cover(good, ready) == null &&
+          StarOdds.Cover(permit, acorn with { Female = true }) == null, "illegal pair has no forecast");
+    Check(StarOdds.Cover(good, zero with { Capacity = 0 }) == null &&
+          StarOdds.Cover(good with { SireStars = [4] }, zero) == null, "exhausted or unreadable parent");
+    Check(StarOdds.Cumulative(0.5, 3) == 0.875 && StarOdds.Cumulative(0.25, 1) == 0.25 &&
+          StarOdds.Cumulative(1, 0) == 0 && StarOdds.Cumulative(0, 8) == 0 && StarOdds.Cumulative(1, 8) == 1,
+        "at least one success over independent attempts");
+
+    Check(StarOdds.Foal(first) == 0.25 && StarOdds.Foal(ordinary) == 0 && StarOdds.Foal(ready) == 1,
+        "use the collected foal's own genes for its registration forecast");
+    Check(StarOdds.Foal(ready with { Pedigree = 2, Colour = 0, Capacity = 0 }) == 1, "low-grade fledgling");
+    Check(StarOdds.Foal(ready with { DamStars = [4,4,4,0,4] }) == null && StarOdds.Foal(ready with { Pedigree = 0 }) == null &&
+          StarOdds.Foal(parent) == null && StarOdds.Foal(permit) == null && StarOdds.Foal(proof) == null,
+        "unknown odds differ from a known zero");
+
+    // A newly collected foal can occupy an old slot while existing forms move.
+    var moved = ready with { SlotKey = 80, SireStars = [.. ready.SireStars!], DamStars = [.. ready.DamStars!] };
+    var collected = ordinary with { SlotKey = ready.SlotKey };
+    Check(StarOdds.NewFoal([proof], [first]) == first, "first collection");
+    Check(StarOdds.NewFoal([proof, ready, permit], [collected, permit, moved]) == collected,
+        "identify the new lower-odds bird despite slot reuse and identical item IDs");
+    Check(StarOdds.NewFoal([ready, ready with { SlotKey = 79 }], [moved, collected, moved with { SlotKey = 81 }]) == collected,
+        "preserve counts when duplicate old foals move together");
+    Check(StarOdds.NewFoal([ready], [moved, moved with { SlotKey = 81 }]) == null,
+        "two indistinguishable new positions do not uniquely identify the foal");
+    Check(StarOdds.NewFoal([ready], [moved, permit]) == null && StarOdds.NewFoal([ready], [moved, first, child]) == null,
+        "no addition or multiple additions");
+    Check(StarOdds.NewFoal([ready], [collected, child]) == null, "net +1 is insufficient when an old foal vanished");
+
+    var history = new List<BreedingStarRecord>();
+    var pending = StarOdds.Remember(history, proof, 0.5)!;
+    Check(StarOdds.Find(history, proof with { SlotKey = 80 }) == pending &&
+        StarOdds.Find(history, proof with { ItemId = 12 }) == null &&
+        StarOdds.Find(history, proof with { ReadyAt = proof.ReadyAt.AddSeconds(1) }) == null,
+        "pin the submitted parents to a receipt, independent of slot");
+    Check(StarOdds.Remember(history, proof, 1) == pending && pending.Forecast == 0.5 && history.Count == 1,
+        "a new recommendation cannot overwrite the confirmed pairing");
+    var saved = System.Text.Json.JsonSerializer.Serialize(history);
+    var restored = System.Text.Json.JsonSerializer.Deserialize<List<BreedingStarRecord>>(saved)!;
+    Check(StarOdds.Find(restored, proof)?.Forecast == 0.5 && StarOdds.Find([], proof) == null,
+        "restore a pending receipt after restart without leaking to another character");
+    Check(StarOdds.Collected(restored, proof, first) && !StarOdds.Collected(restored, proof, ordinary) &&
+        StarOdds.ForChild(restored, first with { SlotKey = 111 }) is { Forecast: 0.5, Collected: 0.25 },
+        "preserve the prediction separately from the collected child's new odds");
+    Check(StarOdds.FullCount(0) == 0 && StarOdds.FullCount(23) == 4 && StarOdds.FullCount(31) == 5,
+        "registration shows the observed four-star count");
+    var older = proof with { ReadyAt = proof.ReadyAt.AddMinutes(30) };
+    Check(StarOdds.Collected(restored, older, ordinary) && StarOdds.Find(restored, older) is { Forecast: null, Collected: 0 },
+        "a receipt from an older build has no guess, but its collected chances can be zero");
+    for (int i = 1; i <= 12; i++)
+        StarOdds.Remember(restored, proof with { ReadyAt = proof.ReadyAt.AddHours(i) }, i % 2);
+    Check(restored.Count == 10 && restored[0].Forecast == 0 && StarOdds.Find(restored, proof) == null,
+        "keep the ten latest receipts, including zero percent");
+}
+CheckStarOdds();
 #if DEBUG
 Check(ChocoboBreedingPlan.SelfCheck(), "legacy breeding checks");
 #endif

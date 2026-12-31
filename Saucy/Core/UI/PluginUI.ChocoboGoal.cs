@@ -53,8 +53,11 @@ public unsafe partial class PluginUI
             ImGui.TextColored(HighlightBird, Target.LevelOnly ? Text("OnlyRace") :
                 $"{Text("Breed")}   ·   {(Target.Colour == 0 ? Text("Any") : ColourLabel(Target.Colour))}");
             ImGui.TextWrapped(Loc.T(BreedingRun.Status));
+            DrawActualStars(RaceChocobo.ReadAdult());
             if (!Target.LevelOnly)
             {
+                DrawStarForecast(GoalRun.Current?.AfterRetirement ?? GoalRun.Current?.Step, CoversLeft,
+                    RaceChocobo.AreBagsLoaded ? RaceChocobo.GetForms() : []);
                 if (GoalRun.Current is { Step.Kind: not BreedingStepKind.Race } current)
                     DrawGoalCost(current, Target, CoversLeft, PurchasesLeft, running: true);
                 ImGui.TextWrapped($"{Text("Spent")}   {Money(SpentMgp, SpentGil)}");
@@ -70,6 +73,7 @@ public unsafe partial class PluginUI
 
         if (!RaceChocobo.IsLoaded)
         {
+            if (!levelOnly && RaceChocobo.AreBagsLoaded) DrawStarForecast(null, 0, RaceChocobo.GetForms());
             ImGui.TextDisabled(ChocoboDataMissingText);
             return;
         }
@@ -90,7 +94,10 @@ public unsafe partial class PluginUI
             if (ImGui.Selectable(Text("OnlyRace"), levelOnly)) { levelOnly = true; ResetGoalPreview(); }
         });
         if (own != null)
+        {
+            DrawActualStars(own);
             ImGui.TextWrapped($"{Text("Racer")}   {ColourLabel(own.Stock.Colour)}   G{own.Stock.Pedigree}   Lv.{own.Rank}");
+        }
 
         IReadOnlyList<BreedingForm> forms = !levelOnly && RaceChocobo.AreBagsLoaded ? RaceChocobo.GetForms() : [];
         if (!levelOnly)
@@ -127,6 +134,7 @@ public unsafe partial class PluginUI
             blocker = $"{Text("Full")}  (≥ {slots})";
         ImGui.Separator();
         if (!string.IsNullOrEmpty(Notice) && Notice != Text(nextBird.Reason.ToString())) ImGui.TextWrapped(Notice);
+        if (!levelOnly) DrawStarForecast(nextBird.AfterRetirement ?? nextBird.Step, covers, forms);
         if (blocker != null) SaucyTheme.TextWarningWrapped(blocker);
         else if (justRace) ImGui.TextWrapped(Text(nextBird.Reason == GoalPlanner.Reason.Finished ? "Finished" : "Hint"));
         else DrawRecommendation(nextBird, goal);
@@ -215,15 +223,18 @@ public unsafe partial class PluginUI
             ImGui.TextColored(HighlightBird, $"{Text("Best")}   ·   {Text("PairCount")} {compared} {Text("Pairs")}   →   G{pair.Grade}");
             StockLine(pair.Father);
             StockLine(pair.Mother);
-            var odds = pair.Grade == 9 ? $"{Text("Chance")} {pair.Success:0.##%}" : $"{Text("Colour")} {pair.Colour:0.##%}";
-            ImGui.TextWrapped($"{odds}    ·    {Text("Foal")} {pair.Registered:0.##%}");
-            Widgets.HelpMarker(Text("Odds"));
+            if (goal.Colour != 0)
+            {
+                var odds = $"{Text("Colour")} {pair.Colour:0.##%}";
+                if (goal.RequirePerfect && pair.Grade == 9)
+                    odds += $"    ·    {Text("Chance")} {pair.Success:0.##%}";
+                ImGui.TextWrapped(odds);
+            }
         }
         else if (action is { Kind: BreedingStepKind.Register, Selected: { } young })
         {
             ImGui.TextColored(HighlightBird, Text("Pick"));
             StockLine(young);
-            ImGui.TextWrapped($"{Text("Foal")} {GoalPlanner.Registration(young):0.##%}");
         }
         var next = choice.Step.Kind is BreedingStepKind.Wait or BreedingStepKind.Collect or BreedingStepKind.Race or BreedingStepKind.Retire
             ? RaceChocobo.Describe(choice.Step) : Text(choice.Reason.ToString());

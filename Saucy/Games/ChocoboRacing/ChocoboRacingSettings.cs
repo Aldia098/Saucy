@@ -25,6 +25,7 @@ public class ChocoboRacingSettings
     public bool StopAtRank40 { get; set; }
     public bool RetireAutomatically { get; set; }
 
+    public Dictionary<ulong, List<ChocoboBreeding.BreedingStarRecord>> StarHistory { get; set; } = [];
     public byte GoalColour { get; set; }
     public bool GoalRequirePerfect { get; set; }
     public int GoalCoverLimit { get; set; } = 12;

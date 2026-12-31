@@ -92,6 +92,7 @@ internal static unsafe class StableErrand
             .ToDictionary(offer => offer.Item, offer => (offer.Shop, offer.Price));
 
     public static bool IsRunning { get; private set; }
+    internal static BreedingStep? CurrentStep => IsRunning ? errand : null;
 
     public static string Status { get; private set; } = string.Empty;
 
@@ -176,6 +177,7 @@ internal static unsafe class StableErrand
         ChocoboRacingSession.DisableConflictingModules("Breeding", BreedingRun.IsOwnedByGateRunner && BreedingRun.IsBusy);
 
         errand = step;
+        StarTracker.Begin(step);
         playersTurn = false;
         retireAutomatically = retire;
         Result = ErrandResult.Stopped;
@@ -218,6 +220,7 @@ internal static unsafe class StableErrand
 
     public static void Tick()
     {
+        StarTracker.Tick();
         if (!Svc.ClientState.IsLoggedIn)
         {
             Stop();
@@ -548,6 +551,7 @@ internal static unsafe class StableErrand
             goalPaymentSent = true;
         if (action == StableAction.Cover)
         {
+            StarTracker.ConfirmCover();
             budget = 0;
         }
 

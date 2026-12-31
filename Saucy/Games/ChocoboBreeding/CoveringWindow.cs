@@ -70,6 +70,7 @@ internal static unsafe class CoveringWindow
         else if (window->AtkValues[FoalPedigree].Int == cover.Number &&
                  window->AtkValues[Message].GetValueAsString() == Svc.Data.GetExcelSheet<Addon>().GetRow(ReadyText).Text.ToString())
         {
+            StarTracker.Submitted(cover, parent, mate);
             HasCommenced = true;
             Callback.Fire(window, true, 0);
         }
