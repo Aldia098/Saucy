@@ -130,7 +130,7 @@ internal static unsafe class RaceChocobo
         TrainingPlan.Sum() > 0 ? ChocoboBreedingPlan.NextTrainedStat(StatPercents, TrainedStats) : -1;
 
     public static bool AreBagsLoaded =>
-        Bags.All(bag => InventoryManager.Instance()->GetInventoryContainer(bag) is var container && container != null && container->IsLoaded);
+        InventoryManager.Instance() != null && Bags.All(bag => InventoryManager.Instance()->GetInventoryContainer(bag) is var container && container != null && container->IsLoaded);
 
     public static int BestPedigree =>
         GetOwn()?.Pedigree ?? GetForms().Where(form => form.Kind is FormKind.Retired or FormKind.Fledgling).Select(form => form.Pedigree).DefaultIfEmpty().Max();
@@ -263,6 +263,73 @@ internal static unsafe class RaceChocobo
         return result;
     }
 
+    public static bool HasSpace()
+    {
+        if (!AreBagsLoaded) return false;
+        foreach (var bag in Bags)
+        {
+            var container = InventoryManager.Instance()->GetInventoryContainer(bag);
+            for (var slot = 0; slot < container->Size; slot++)
+            {
+                var entry = container->GetInventorySlot(slot);
+                if (entry != null && entry->GetBaseItemId() == 0) return true;
+            }
+        }
+        return false;
+    }
+
+    // Zero is a valid key (the first slot of bag 1). Never fall back to any same-ID item.
+    public static bool CheckSlot(BreedingForm wanted)
+    {
+        if (!AreBagsLoaded || !FormRows.TryGetValue(wanted.ItemId, out var row)) return false;
+        var bag = (InventoryType)(wanted.SlotKey >> 16);
+        if (!Bags.Contains(bag)) return false;
+        var container = InventoryManager.Instance()->GetInventoryContainer(bag);
+        var index = (int)(wanted.SlotKey & 0xFFFF);
+        if (index >= container->Size) return false;
+        var slot = container->GetInventorySlot(index);
+        return slot != null && slot->GetBaseItemId() == wanted.ItemId &&
+            GoalPlanner.Same(wanted, ReadForm(slot, row) with { SlotKey = wanted.SlotKey });
+    }
+
+    public static bool TryResolve(uint id, uint legacyKey, BreedingForm? wanted, out uint key)
+    {
+        if (wanted == null) return TryFindSlotKey(id, legacyKey, out key);
+        key = wanted.SlotKey;
+        return wanted.ItemId == id && CheckSlot(wanted);
+    }
+
+    public static bool TrySelectRegistration(uint itemId, BreedingForm? form, out InventoryType bag, out int slot)
+    {
+        if (form == null) return TryFindSlot(itemId, out bag, out slot);
+        bag = (InventoryType)(form.SlotKey >> 16);
+        slot = (int)(form.SlotKey & 0xFFFF);
+        return form.Kind == FormKind.Fledgling && form.ItemId == itemId && CheckSlot(form);
+    }
+
+    public static GoalPlanner.Adult? ReadAdult()
+    {
+        if (!IsLoaded || Manager->Rank == 0) return null;
+        var m = Manager;
+        RaceChocoboAttributeValues actual;
+        m->GetAttributesStars(&actual);
+        var mask = 0;
+        for (var i = 0; i < 5; i++)
+        {
+            if (actual.Values[i] > 3) { mask = -1; break; }
+            if (actual.Values[i] == 3) mask |= 1 << i;
+        }
+        var stock = new BreedingForm(0, FormKind.Retired, m->IsFemale, m->GetPedigreeLevel(), 10,
+            m->AbilityHereditary, SireStars: Stars(m->FatherParameters), DamStars: Stars(m->MotherParameters),
+            SlotKey: uint.MaxValue, Colour: ValidColour(m->Color),
+            Identity: ((uint)(ushort)m->NameFirst << 16) | (ushort)m->NameLast);
+        return new(stock, m->Rank, mask);
+    }
+
+    private static byte ValidColour(byte stain) =>
+        stain != 0 && Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(stain) is { } row &&
+        !string.IsNullOrWhiteSpace(row.Name.ToString()) ? stain : (byte)0;
+
     private static BreedingForm ReadForm(InventoryItem* slot, RacingChocoboItem row)
     {
         var kind = (FormKind)row.Category;
@@ -272,8 +339,9 @@ internal static unsafe class RaceChocobo
             return new(row.Item.RowId, kind, false, 0, 0, ReadyAt: readyAt);
         }
 
-        return new(row.Item.RowId, kind, IsFemale(row), Pedigree(row), kind == FormKind.Fledgling ? 0 : slot->GetCondition(),
-            (byte)Packed(slot, 4), SireStars: Stars(Packed(slot, 2)), DamStars: Stars(Packed(slot, 3)));
+        return new(row.Item.RowId, kind, IsFemale(row), Pedigree(row), kind == FormKind.Fledgling ? 0 : kind == FormKind.Permission ? Math.Min(1, (int)slot->GetCondition()) : slot->GetCondition(),
+            (byte)Packed(slot, 4), SireStars: Stars(Packed(slot, 2)), DamStars: Stars(Packed(slot, 3)),
+            Colour: ValidColour(slot->GetStain(0)), Identity: ((uint)Packed(slot, 0) << 16) | Packed(slot, 1));
     }
 
     private static ushort Packed(InventoryItem* slot, byte index) =>

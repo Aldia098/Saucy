@@ -1004,4 +1004,160 @@
   <data name="ShowSteeringOverlayHelp" xml:space="preserve">
     <value>Draws the lanes ahead, where the steering is heading, where the chocobo would stop if it let go now, and the panel or box it has picked. Only while the debug UI is on.</value>
   </data>
+  <data name="GoalTitle" xml:space="preserve">
+    <value>Target breeding · G9</value>
+  </data>
+  <data name="GoalPredict" xml:space="preserve">
+    <value>Predictive steering and Super Sprint</value>
+  </data>
+  <data name="GoalPredictHelp" xml:space="preserve">
+    <value>Plan two turns ahead, anticipate moving monsters and time jumps. Uses remaining distance and stamina for Super Sprint. Keep adaptive stamina enabled for automatic pacing. Switch off for the previous driver.</value>
+  </data>
+  <data name="GoalColour" xml:space="preserve">
+    <value>Desired colour</value>
+  </data>
+  <data name="GoalAny" xml:space="preserve">
+    <value>Any colour</value>
+  </data>
+  <data name="GoalUnknownColour" xml:space="preserve">
+    <value>Unconfirmed colour</value>
+  </data>
+  <data name="GoalFull" xml:space="preserve">
+    <value>No free bag slot. Stopped.</value>
+  </data>
+  <data name="GoalHint" xml:space="preserve">
+    <value>Aim for a G9 bird with five actual 4★ attributes. A colour is inherited from either parent. Chances assume equal, independent rolls.</value>
+  </data>
+  <data name="GoalBudgetHint" xml:space="preserve">
+    <value>Limits per run. Covering costs gil. Optional purchases are G9 permissions only. Travel may cost extra. No automatic discard or skill removal.</value>
+  </data>
+  <data name="GoalCovers" xml:space="preserve">
+    <value>Coverings</value>
+  </data>
+  <data name="GoalPermits" xml:space="preserve">
+    <value>Extra permissions</value>
+  </data>
+  <data name="GoalGil" xml:space="preserve">
+    <value>gil</value>
+  </data>
+  <data name="GoalApprove" xml:space="preserve">
+    <value>I allow retiring my current bird at rank 40 or above</value>
+  </data>
+  <data name="GoalConsent" xml:space="preserve">
+    <value>Ctrl + click to start. Non-target birds registered by this run can race to 40 and retire permanently. Target birds stop immediately.</value>
+  </data>
+  <data name="GoalStart" xml:space="preserve">
+    <value>Start target breeding</value>
+  </data>
+  <data name="GoalPaused" xml:space="preserve">
+    <value>Start outside a race with MappingTheRealm active and covering unlocked. Stop other runs first.</value>
+  </data>
+  <data name="GoalAvailable" xml:space="preserve">
+    <value>Remaining</value>
+  </data>
+  <data name="GoalBest" xml:space="preserve">
+    <value>Pair recommendations</value>
+  </data>
+  <data name="GoalYoung" xml:space="preserve">
+    <value>Fledgling registrations</value>
+  </data>
+  <data name="GoalFoal" xml:space="preserve">
+    <value>Register</value>
+  </data>
+  <data name="GoalFuture" xml:space="preserve">
+    <value>Best after training</value>
+  </data>
+  <data name="GoalAll" xml:space="preserve">
+    <value>Show every candidate</value>
+  </data>
+  <data name="GoalStat" xml:space="preserve">
+    <value>Missing 4★</value>
+  </data>
+  <data name="GoalBag" xml:space="preserve">
+    <value>Bag</value>
+  </data>
+  <data name="GoalRetired" xml:space="preserve">
+    <value>Retired</value>
+  </data>
+  <data name="GoalPermission" xml:space="preserve">
+    <value>Permission</value>
+  </data>
+  <data name="GoalCarrier" xml:space="preserve">
+    <value>All five carry 4★</value>
+  </data>
+  <data name="GoalGoal" xml:space="preserve">
+    <value>G9 + five 4★ + colour</value>
+  </data>
+  <data name="GoalBurst" xml:space="preserve">
+    <value>Super Sprint</value>
+  </data>
+  <data name="GoalAtLeast" xml:space="preserve">
+    <value>At least one in</value>
+  </data>
+  <data name="GoalProtect" xml:space="preserve">
+    <value>Keep</value>
+  </data>
+  <data name="GoalRaise" xml:space="preserve">
+    <value>Register and race</value>
+  </data>
+  <data name="GoalReady" xml:space="preserve">
+    <value>Use the best pairing</value>
+  </data>
+  <data name="GoalFinished" xml:space="preserve">
+    <value>Goal reached. Keeping this racer.</value>
+  </data>
+  <data name="GoalNoColour" xml:space="preserve">
+    <value>No confirmed source for the target colour. Keep stock and supply a certificate in that colour.</value>
+  </data>
+  <data name="GoalNoMate" xml:space="preserve">
+    <value>Missing a compatible pair. At least one retired bird and one opposite-sex partner are needed.</value>
+  </data>
+  <data name="GoalNoGenes" xml:space="preserve">
+    <value>Missing a 4★ allele across all stock. Supply new stock.</value>
+  </data>
+  <data name="GoalBudget" xml:space="preserve">
+    <value>Run limit reached. All remaining forms kept.</value>
+  </data>
+  <data name="GoalProtected" xml:space="preserve">
+    <value>Current racer protected</value>
+  </data>
+  <data name="GoalUnknown" xml:space="preserve">
+    <value>Could not verify race or inventory data. No action.</value>
+  </data>
+  <data name="GoalGrowing" xml:space="preserve">
+    <value>Raise to rank 40 before retirement</value>
+  </data>
+  <data name="GoalImprove" xml:space="preserve">
+    <value>Raise a better parent for the next generation</value>
+  </data>
+  <data name="GoalTryRoll" xml:space="preserve">
+    <value>Register the most promising fledgling</value>
+  </data>
+  <data name="GoalPending" xml:space="preserve">
+    <value>Wait for or collect the foal</value>
+  </data>
+  <data name="GoalNeedStock" xml:space="preserve">
+    <value>Buy one G9 permission and reassess</value>
+  </data>
+  <data name="GoalChanged" xml:space="preserve">
+    <value>Action or inventory could not be confirmed. Stopped without retry.</value>
+  </data>
+  <data name="GoalInspect" xml:space="preserve">
+    <value>Check colours against in-game tooltips before starting. Only some dyes can occur in races.</value>
+  </data>
+  <data name="GoalRacer" xml:space="preserve">
+    <value>Current racer</value>
+  </data>
+  <data name="GoalFirst" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <data name="GoalPreview" xml:space="preserve">
+    <value>Plan after retirement</value>
+  </data>
+  <data name="GoalFunds" xml:space="preserve">
+    <value>Cannot confirm enough gil for the planned pairing. Keeping the current racer.</value>
+  </data>
+  <data name="GoalOnly" xml:space="preserve">
+    <value>Known colours only</value>
+  </data>
 </root>

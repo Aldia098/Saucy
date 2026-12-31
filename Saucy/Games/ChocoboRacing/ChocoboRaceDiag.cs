@@ -41,6 +41,7 @@ internal static unsafe class ChocoboRaceDiag
     private static int stamp;
     private static bool open;
     private static bool truncated;
+    private static bool finishRecorded;
     private static string lastAct = "";
     private static string lastJump = "";
     private static readonly HashSet<ulong> FiredJumps = [];
@@ -97,6 +98,7 @@ internal static unsafe class ChocoboRaceDiag
         lines = 0;
         stamp = 1;
         truncated = false;
+        finishRecorded = false;
         lastAct = "";
         lastJump = "";
         FiredJumps.Clear();
@@ -129,6 +131,7 @@ internal static unsafe class ChocoboRaceDiag
 
         var cfg = C.ChocoboRacing;
         Write($"start terr={Svc.ClientState.TerritoryType} lane={ChocoboRaceDriver.CurrentLane} spd={ChocoboRaceDriver.CurrentSpeed:F1} dyn={(cfg.DynamicStaminaManagement ? 1 : 0)} ssstart={(cfg.SuperSprintAtStart ? 1 : 0)} final={cfg.FinalSprintPercent}");
+        Write($"driver predictive={(cfg.UsePredictiveDriver ? 1 : 0)}");
         WriteBird();
     }
 
@@ -590,6 +593,16 @@ internal static unsafe class ChocoboRaceDiag
 
         return ChocoboRaceReader.TryGetLocalRacer(out var racer) ? ChocoboRaceReader.GetStaminaPercent(racer) : 0f;
     }
+
+    internal static void FinishReading(float stamina)
+    {
+        if (!open || finishRecorded) return;
+        finishRecorded = true;
+        Write($"finish stamina={stamina:F2}");
+    }
+
+    internal static void PaceDecision(RacePace.Plan plan, float stamina, float rate) =>
+        Write($"pace left={plan.ToFinish:F2} stamina={stamina:F2} required={plan.Cost:F2} normal={plan.NormalCost:F2} burst={rate:F2}");
 
     private static void WriteBird()
     {

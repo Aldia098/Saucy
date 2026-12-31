@@ -1,0 +1,271 @@
+using System.Globalization;
+using Saucy.ChocoboBreeding;
+using Saucy.ChocoboRacing;
+using static Saucy.ChocoboBreeding.GoalPlanner;
+using static Saucy.ChocoboRacing.RaceRoute;
+
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+int checks = 0;
+void Check(bool ok, string message)
+{
+    if (!ok) throw new Exception(message);
+    checks++;
+}
+
+var key = 0U;
+BreedingForm Bird(bool female, string sire, string dam, FormKind kind = FormKind.Retired, byte colour = 2, int uses = 9) =>
+    new(100 + (uint)kind, kind, female, 9, uses, 58, SireStars: sire.Select(c => c - '0').ToArray(),
+        DamStars: dam.Select(c => c - '0').ToArray(), SlotKey: key++, Colour: colour);
+var good = Bird(true, "44443", "44414");
+var zero = Bird(false, "41443", "44413", uses: 3);
+var acorn = Bird(false, "44444", "34343", FormKind.Permission, 1);
+var pumpkin = Bird(false,"22344", "31314",FormKind.Permission);
+var little = Bird(true, "44413", "32144");
+var white = Bird(true, "44443", "34343", colour: 1);
+var first = Bird(true, "44413", "44444", FormKind.Fledgling);
+var ready = Bird(false, "44444", "44444", FormKind.Fledgling, 1);
+var now = new DateTime(2026, 12, 31, 0, 0, 0);
+var goal = new Goal(0);
+var colour = new Goal(1);
+void Odds(BreedingForm a, BreedingForm b, double carry, double final)
+{
+    var p = Evaluate(a, b, goal)!;
+    Check(Math.Abs(p.Carry - carry) < 1e-8 && Math.Abs(p.Registered - final) < 1e-8,
+        $"bad probabilities {p.Carry} {p.Registered} expected {carry} {final}");
+}
+Odds(good, acorn, 0.75, 0.2109375);
+Odds(good, zero, 0.375, 0.09375);
+Odds(good, pumpkin, 0.75, 0.046875);
+Odds(little, zero, 0.28125, 0.03515625);
+Odds(white, zero, 0, 0);
+Check(Registration(first) == 0.25 && Registration(ready) == 1, "fledgling odds");
+Check(Evaluate(white, zero, colour)!.Missing == 16, "cunning missing");
+Check(Evaluate(acorn, good, colour) is { Uses: 1, Colour: 0.5, Success: 0.10546875 }, "joint colour and genes");
+Check(Evaluate(good, zero, colour)!.Success == 0, "missing colour");
+Check(Evaluate(white, acorn, colour)!.Colour == 1, "same colour");
+Check(Evaluate(good, zero, goal)!.Any(10) == 1 - Math.Pow(1 - 0.09375, 3), "lifetime chance");
+Check(Evaluate(good, zero, goal)!.Any(1) == 0.09375, "budget odds");
+Check(Evaluate(good, good, goal) == null && Evaluate(first, zero, goal) == null, "illegal pair");
+Check(Evaluate(acorn, pumpkin with { Female = true }, goal) == null, "two permits");
+Check(Evaluate(acorn, good with { Capacity = 0 }, goal) == null, "empty capacity");
+Check(Evaluate(good with { Pedigree = 7 }, acorn, goal) is { Grade: 8, Success: 0 }, "grade cap");
+Check(Evaluate(good with { Ability = 0 }, zero, goal)!.Ability == 0.5, "independent skill");
+Check(!Valid(good with { SireStars = [1,2] }) && !Valid(good with { DamStars = [1,2,3,4,5] }), "invalid reading");
+Check(good.SlotKey == 0 && Same(good, good with { SireStars = [..good.SireStars!] }), "slot zero");
+Check(!Same(good, good with { SlotKey = 1 }) && !Same(good, good with { Colour = 3 }) &&
+    !Same(good, good with { Capacity = 8 }) && !Same(good, good with { Identity = 99 }) && !Same(good, little with { SlotKey = 0 }), "stale form");
+Decision Decide(BreedingForm[] inventory, Adult? own=null, int covers=3, int buys=0, bool retire=true, byte target=0) =>
+    Next(own, inventory, Assess(inventory, new(target)), new(target), now, covers, buys, retire);
+var best = Decide([little, good, zero, pumpkin, acorn]);
+Check(best.Step is { Kind: BreedingStepKind.Cover, Selected.SlotKey: 0 } && best.Step.Partner == acorn, "precise cover");
+Check(Decide([good,zero], target:1).Reason == Reason.NoColour, "missing target");
+Check(Decide([good,zero], buys:1, target:1).Step?.Kind == BreedingStepKind.BuyPermission, "bounded stock");
+Check(Decide([white,zero]).Reason == Reason.NoGenes, "impossible stock");
+Check(Decide([good,acorn], covers:0).Reason == Reason.Budget, "no extra covers");
+Check(Decide([good, acorn, first]).Step?.Selected == first, "register a strong foal");
+Check(Decide([good, acorn, ready],target:1,covers:0).Step?.Selected == ready, "evaluate final foal after limit");
+Check(Decide([first,ready],target:1).Step?.Selected == ready, "correct slot for exact colour");
+var proof = new BreedingForm(9, FormKind.Proof,false,0,0,ReadyAt:now.AddMinutes(30));
+Check(Decide([proof,good,acorn]).Step?.Kind == BreedingStepKind.Wait, "wait for covering");
+Check(Decide([proof with { ReadyAt = now }],covers:0).Step?.Kind == BreedingStepKind.Collect, "collect last receipt");
+Check(Decide([proof,proof]).Reason == Reason.Unknown, "ambiguous receipt");
+var champion = new Adult(good, 42, 31);
+Check(Decide([acorn], champion).Reason == Reason.Finished, "never retire a winner");
+Check(Decide([acorn], champion with { ActualMask=15 }, retire:false).Reason == Reason.Protected, "protect current racer");
+Check(Decide([acorn], champion with { ActualMask=-1 }).Reason == Reason.Unknown, "invalid phenotype");
+Check(Decide([acorn], new Adult(good,39,15)).Step?.Kind == BreedingStepKind.Race, "train to 40");
+Check(Decide([acorn], new Adult(good,40,15)).Step?.Kind == BreedingStepKind.Retire, "retire usable stock");
+Check(Decide([], new Adult(good,40,15)).Step == null, "no purposeless retirement");
+var bridge = Bird(false, "44443", "44441", FormKind.Fledgling, 1);
+Check(Decide([bridge,good,zero],target:1).Reason == Reason.Improve, "raise target-colour parent");
+var old = Bird(false,"31111","33333",FormKind.Fledgling);
+Check(Decide([old,good,acorn]).Step?.Kind == BreedingStepKind.Cover, "keep weak foal without registering");
+var dozens = Enumerable.Range(1, 50).Select(i => acorn with { SlotKey = (uint)(100+i) }).Append(good).ToArray();
+Check(Assess(dozens, goal).Pairs.Count == 50, "copies sharing an item id");
+Check(!MatchesBird(ready, ready with { Female=true }, colour) && !MatchesBird(good, little, goal), "wrong bird after registration");
+Check(MatchesBird(ready, ready with { Kind=FormKind.Retired, ItemId=200, Capacity=10 }, colour), "registration genes");
+var unverified = acorn with { Colour=0 };
+Check(Decide([good, unverified], buys: 2, target: 1).Reason == Reason.Unknown, "no purchases on unknown dye");
+Check(Decide([white, unverified], target: 1).Step == null, "unreadable parent cannot be spent");
+Check(Decide([zero], new Adult(good, 45, 15), buys: 1, target: 1).Step?.Kind==BreedingStepKind.BuyPermission, "buy before retirement");
+Check(Decide([zero], new Adult(good, 45, 15), buys: 0, target: 1).Step==null, "protect when stock budget exhausted");
+Check(Decide([old], buys: 1).Step?.Kind == BreedingStepKind.Register, "build stock from a lone foal");
+Check(BestMate(good, [acorn,zero], colour)?.Father==acorn, "preview best mate");
+Check(Decide([acorn], new Adult(good,50,31),target:1).Reason!=Reason.Finished, "perfect but wrong colour");
+// Exercise a complete two-generation decision sequence using simulated bag updates.
+var parent = Bird(true,"44444","44444",colour:1);
+var permit = Bird(false,"11111","11111",FormKind.Permission,1);
+var child = Bird(false,"44444","11111",FormKind.Fledgling,1);
+var parents = new[] {parent,permit};
+Check(Decide(parents,covers:2,target:1).Step?.Partner == permit, "generation 1");
+Check(Decide([parent,proof],covers:1,target:1).Step?.Kind == BreedingStepKind.Wait, "incubate");
+Check(Decide([parent,proof with {ReadyAt=now}],covers:1,target:1).Step?.Kind==BreedingStepKind.Collect, "collect");
+Check(Decide([parent,child],covers:1,target:1).Step?.Selected==child, "breed then register");
+var grown = child with { Kind=FormKind.Retired, Capacity=10, SlotKey=uint.MaxValue };
+var missed = new Adult(grown,1,15);
+Check(Decide([parent],missed,covers:1,target:1).Step is { Kind:BreedingStepKind.Race, Number:40 }, "missed roll race");
+Check(Decide([parent],missed with {Rank=40},covers:1,target:1).Step?.Kind==BreedingStepKind.Retire, "retire with followup");
+var reservation=Decide([parent],missed with {Rank=40},covers:1,target:1).AfterRetirement;
+Check(CanFollow(reservation,f=>Same(f,parent)), "reserved mate before retirement");
+Check(!CanFollow(reservation,f=>Same(f,parent with { SlotKey=74 })), "mate moved while travelling");
+Check(!CanFollow(null,_=>true), "missing next generation");
+Check(!CanFollow(new BreedingStep(BreedingStepKind.Register, Selected:ready), _=>false), "protect other racer if foal is missing");
+var returned=grown with { SlotKey=58 };
+Check(Decide([parent,returned],covers:1,target:1).Step?.Selected==returned, "generation 2");
+Check(Decide([parent,returned,ready],covers:0,target:1).Step?.Selected==ready, "register at cap");
+Check(Decide([parent,returned],new Adult(ready,1,31),covers:0,target:1).Reason==Reason.Finished,"stop with winner");
+#if DEBUG
+Check(ChocoboBreedingPlan.SelfCheck(), "legacy breeding checks");
+#endif
+var pace = new RacePace();
+RacePace.Plan P(float p, float s, bool available=true, bool free=false, bool active=false, bool lathered=false)
+{
+    pace.Reset();
+    return pace.Update(p,s,1000,free,lathered,active,false,available);
+}
+Check(!P(82,36.1f).Super && !P(81.6f,39.2f).Super, "logged early bursts");
+Check(P(96.8f,12).Super && P(98.8f,4.8f).Super, "under 35 burst");
+Check(!P(95,8).Super && !P(99,0).Super && !P(100,5).Super, "avoid starvation or late fire");
+Check(!P(97,16,available:false).Super && !P(97,16,free:true).Super && !P(97,16,active:true).Super, "status gating");
+Check(P(30,40,lathered:true).Brake && !P(98,1,lathered:true).Brake, "brake only under pressure");
+Check(!P(float.NaN,50).Super && !P(0,100).Super, "bad telemetry");
+pace.Reset();
+pace.Update(70,30,0,false,false,false,false,true);
+pace.Update(73,50,3000,false,false,false,false,true);
+Check(pace.Current.NormalCost == 1, "restore is not negative consumption");
+pace.Reset();
+pace.Update(90,30,0,true,false,true,false,false,123);
+pace.Update(92,24.6f,1400,true,false,true,false,false,123);
+var learned=pace.BurstRate;
+Check(learned<3.16 && learned>2.7, "learn observed burst");
+pace.Reset();
+pace.Update(95,18,0,false,false,false,false,true,123);
+Check(pace.BurstRate==learned,"same track and bird");
+pace.Update(96,16,500,false,false,false,false,true,432);
+Check(pace.BurstRate==3.16f,"do not leak between profiles");
+pace.Update(97,16,1200,true,false,true,false,false,432);
+pace.Update(99,8,2700,true,false,true,true,false,432);
+Check(pace.BurstRate==3.16f,"trap does not poison sprint model");
+var motion = new LateralMotion();
+float prediction = 0;
+for(var i=0; i<100; i++) prediction = motion.Predict(10*i,1+i/100f,1);
+Check(prediction > 2.8f && prediction < 3.1f, "100 fps motion");
+Check(motion.Predict(2400,6,1)==6, "expire stale motion");
+foreach (var fps in new[]{30,60,100,144,240})
+{
+    var sensor = new CourseSpeed();
+    var moving = new LateralMotion();
+    for(var i=0;i<=fps;i++)
+    {
+        sensor.Update(i*1000L/fps, 6.4f*i/fps, 0);
+        prediction = moving.Predict(i*1000L/fps,1+i/(float)fps,1);
+    }
+    Check(Math.Abs(sensor.Value-6.4f)<0.1f && Math.Abs(prediction-3)<0.08f, $"high fps stability {fps}");
+    Check(sensor.Update(1800,200,8)==12, "position gap resets speed");
+}
+Target Mob(ulong id,float gap,float pos,bool jump=false) => new(id,Kind.Monster,gap,pos,pos,1.8f,1.1f,jump);
+Target Box(ulong id,float gap,float pos,bool air=false) => new(id,Kind.Coffer,gap,pos,pos,1,4.2f,air);
+Target Trap(ulong id,float gap,float pos) => new(id,Kind.Panel,gap,pos,pos,1.5f,5,true);
+Plan Pick(float pos, List<Target> objects,bool holding=false, float speed=12) => Choose(objects,pos,0,speed,1.3f,0.26f,7,null,pos,holding);
+Check(Pick(3,[Box(1,40,4)]).Pickup, "reachable coffer");
+Check(!Pick(3,[Box(1,20,4)],true).Pickup, "blocked inventory");
+Check(!Pick(0,[Box(1,6,7)]).Pickup, "physically unreachable");
+Check(Pick(3,[Mob(1,34,3), Box(2,35,3)]).Aim is <=0.8f or >=5.2f, "do not chase box through monster");
+Check(Pick(3,[Box(1,25,3),Mob(2,63,3)]).Pickup, "take pickup before distant dodge");
+Check(Pick(3,[Trap(1,42,3),Trap(2,51,3)]).Aim is <1.5f or >4.5f,"red wall");
+Check(Pick(7,[Mob(1,55.55f,4.01f),Mob(2,79.4f,7)]).Aim is not (>=2.2f and <=5.8f),"real nearer-monster geometry");
+var rival = new Target(9,Kind.Rival,14,3,3,0.87f,0,false);
+Check(Pick(3,[rival,Box(1,33,3)]).Risk==0, "rival soft cost");
+Check(Pick(4,[Mob(1,33,2) with {Predicted=5f},Box(2,35,4)]).Aim is <=1.2f or >=6.6f,"swept enemy");
+var leads = new Dictionary<ulong,float>{{1,6},{2,7},{3,10}};
+ulong Jump(List<Target> o, params ulong[] done) => JumpTarget(o,3,0,3,12,1.3f,.2f,false,leads,[..done]);
+Check(Jump([Trap(1,3,3),Mob(2,7,3,true)])==2, "passed panel cannot hide monster");
+Check(Jump([Trap(1,8,3),Mob(2,7,3,true)],1)==2,"no repeat of same panel");
+Check(Jump([Box(3,8,3,true),Trap(1,10,3)])==1, "hazard beats an airborne coffer");
+Check(Jump([Box(3,8,3,true),Trap(1,16,3)])==0, "reserve jump");
+Check(Jump([Box(3,8,3,true)])==3 && Jump([Box(3,8,3,true)],3)==0, "jump once for suspended chest");
+Check(Jump([Mob(1,5,3),Mob(2,7,3,true)])==2, "unjumpable cannot mask jump");
+var random = new Random(1234);
+for (var k=0; k<2000; k++)
+{
+    var start = random.NextSingle()*7;
+    var items = Enumerable.Range(1,6).Select(i=>i%2==0?Mob((ulong)i,i*9,random.NextSingle()*7):Box((ulong)i,i*9,random.NextSingle()*7)).ToList();
+    var plan=Pick(start,items,speed:5+random.NextSingle()*20);
+    Check(float.IsFinite(plan.Score) && plan.Aim is >=0 and <=7 && plan.Risk>=0,"bounded path");
+}
+Console.WriteLine($"All {checks} checks passed, including 2000 generated scenes.");
+if (args.Length != 0) Replay(args[0]);
+
+void Replay(string file)
+{
+    int count = 0, oldEligible = 0, firstNew = 0, below35 = 0, noChance = 0, priorBurst = 0;
+    int windows = 0, aligned = 0, approached = 0;
+    foreach (var group in File.ReadLines(file).GroupBy(s => s.Split(',')[0]))
+    {
+        pace.Reset();
+        count++;
+        bool oldSeen=false,newSeen=false,wasActive=false;
+        foreach(var line in group)
+        {
+            var d=line.Split(',');
+            var ms=long.Parse(d[1]);
+            var progress=float.Parse(d[2]);
+            var stamina=float.Parse(d[3]);
+            var burst=d[4]=="1";
+            if(burst){wasActive=true;break;}
+            var pick=pace.Update(progress,stamina,ms,d[5]=="1",false,burst,false,true);
+            if(!oldSeen && progress>80 && stamina>=35 && stamina>=108-progress) { oldSeen=true; oldEligible++; }
+            if(!newSeen && pick.Super)
+            {
+                newSeen=true;
+                firstNew++;
+                if (stamina<35) below35++;
+                if(stamina<pick.Cost || progress>=100) throw new Exception("unfunded sprint");
+            }
+        }
+        if(!newSeen){if(wasActive)priorBurst++;else noChance++;}
+    }
+    Console.WriteLine($"Logged races={count} old trigger windows={oldEligible} new={firstNew} below35={below35} no observed window={noChance} already active={priorBurst}");
+    var path=Path.ChangeExtension(file,"routes");
+    if (!File.Exists(path)) return;
+    foreach(var line in File.ReadLines(path))
+    {
+        var d=line.Split(',').Select(float.Parse).ToArray();
+        var b=Box(1,d[0],d[1],d[4]==1);
+        var plan=Pick(d[2],[b],speed:d[3]);
+        windows++;
+        if(plan.Pickup) aligned++;
+        // Probe candidate acceptance at 200ms intervals without simulating steering, rivals,
+        // status effects or jumps. This is a field-of-view check, not a pickup prediction.
+        var approach = plan.Pickup;
+        for (float gap = b.Gap; !approach && gap >= 2; gap -= 0.2f * Math.Max(d[3], 5))
+            approach = Pick(d[2],[b with { Gap=gap }],speed:d[3]).Pickup;
+        if (approach) approached++;
+    }
+    Console.WriteLine($"Isolated coffer sightings={windows} selected at first sight={aligned} selected during approach={approached} (geometry only, not pickups)");
+    path=Path.ChangeExtension(file,"mobs");
+    if (!File.Exists(path)) return;
+    var pairs=new List<(double oldError,double newError)>();
+    foreach (var lines in File.ReadLines(path).GroupBy(s=>s.Split(',')[0]))
+    {
+        // Compare the prediction at the first usable motion sample to the track position at gap=0.
+        // Interpolate only over adjacent observations, never extrapolate a missing crossing.
+        var obs=lines.Select(l=>l.Split(',').Select(float.Parse).ToArray()).ToList();
+        var crossing=obs.FindIndex(x=>x[2]<=0);
+        if (crossing<2 || obs[crossing][1]-obs[crossing-1][1]>250) continue;
+        var before=obs[crossing-1];
+        var after=obs[crossing];
+        var actual=before[3]+(after[3]-before[3])*before[2]/(before[2]-after[2]);
+        var tracker=new LateralMotion();
+        for(var k=0;k<crossing;k++)
+        {
+            var a=obs[k];
+            var projected=Math.Clamp(tracker.Predict((long)a[1],a[3],a[2]/Math.Max(5,a[5])),0,7);
+            if (a[1]<90 || a[2]<1) continue;
+            pairs.Add((Math.Abs(actual-Math.Clamp(a[4],0,7)),Math.Abs(actual-projected)));
+            break;
+        }
+    }
+    Console.WriteLine($"Matched monster passes={pairs.Count} mean absolute lane error old={pairs.Average(x=>x.oldError):F4} new={pairs.Average(x=>x.newError):F4} improved={pairs.Count(x=>x.newError+0.01<x.oldError)} worse={pairs.Count(x=>x.oldError+0.01<x.newError)}");
+    if (pairs.Any(x=>!double.IsFinite(x.newError))) throw new Exception("nonfinite prediction");
+}

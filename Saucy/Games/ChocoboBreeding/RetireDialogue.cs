@@ -32,7 +32,9 @@ internal static unsafe class RetireDialogue
         }
 
         // Any learned ability replaces the plain farewell with the praising one, so it can be the only way to retire.
-        var pick = RaceChocobo.HasLearnedDressage || plain < 0 ? praise : plain;
+        var pick = GoalRun.Active
+            ? (RaceChocobo.LearnedAbility == 58 || plain < 0 ? praise : plain)
+            : (RaceChocobo.HasLearnedDressage || plain < 0 ? praise : plain);
         return pick >= 0 && SelectStringHelper.TrySelectEntry(menu, pick);
     }
 
