@@ -249,7 +249,7 @@ public unsafe partial class PluginUI : ThemedWindow
     private static float PageTitleWidth(Page page)
     {
         var titleWidth = Widgets.TitleWidth(Loc.T(page.Label));
-        if (page.Switch != null)
+        if (page.HeaderSwitch != null)
         {
             titleWidth += (34f * ImGuiHelpers.GlobalScale) + ImGui.GetFontSize() + (ImGui.GetStyle().ItemSpacing.X * 2f);
         }
@@ -278,7 +278,7 @@ public unsafe partial class PluginUI : ThemedWindow
     {
         Widgets.Title(Loc.T(page.Label), SaucyTheme.SectionTitle);
 
-        if (page.Switch is { } gameSwitch)
+        if (page.HeaderSwitch is { } gameSwitch)
         {
             ImGui.SameLine();
             var on = gameSwitch.IsOn();
@@ -548,7 +548,11 @@ public unsafe partial class PluginUI : ThemedWindow
         string Label,
         FontAwesomeIcon Icon,
         string? Subtitle = null,
-        GameSwitch? Switch = null);
+        GameSwitch? Switch = null)
+    {
+        // Race and raising have different owners. Keep the home shortcut and use the active tab's controls here.
+        public GameSwitch? HeaderSwitch => Item == NavItem.ChocoboRacing ? null : Switch;
+    }
 
     private enum NavItem
     {

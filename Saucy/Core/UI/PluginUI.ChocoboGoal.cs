@@ -14,7 +14,8 @@ public unsafe partial class PluginUI
 {
     private enum RaisingMode { Breed, OnlyRace, Pedigree }
     private static RaisingMode raisingMode;
-    private static bool knownColours, approveCurrent, editTarget;
+    private static bool knownColours, approveCurrent;
+    private static bool resetGoalFold = true;
     private static long previewAt;
     private static ulong previewOwner;
     private static BreedingForm? previewAdult;
@@ -71,48 +72,15 @@ public unsafe partial class PluginUI
             if (previewOwner != Svc.PlayerState.ContentId) SetNotice("");
             previewOwner = Svc.PlayerState.ContentId;
             previewAdult = own?.Stock;
-            editTarget = false;
+            resetGoalFold = true;
             approveCurrent = false;
             previewAt = 0;
         }
 
-        var matched = raisingMode == RaisingMode.Breed && own != null && GoalPlanner.Achieved(own, Configured(false));
-        if (matched && !editTarget)
-        {
-            ImGui.TextColored(HighlightBird, $"{Text("Confirmed")}   ·   {Text("OnlyRace")}");
-            ImGui.SameLine();
-            if (ImGui.SmallButton(Text("Adjust"))) editTarget = true;
-        }
-        else
-        {
-            Widgets.ComboRow(Text("Mode"), Text(raisingMode.ToString()), () =>
-            {
-                foreach (var mode in new[] { RaisingMode.OnlyRace, RaisingMode.Pedigree, RaisingMode.Breed })
-                {
-                    if (!ImGui.Selectable(Text(mode.ToString()), mode == raisingMode)) continue;
-                    raisingMode = mode;
-                    editTarget = mode == RaisingMode.Breed;
-                    ResetGoalPreview();
-                }
-            });
-        }
-
+        DrawGoalChoice(own);
         var pedigreeRun = raisingMode == RaisingMode.Pedigree && own?.Stock.Pedigree != ChocoboBreedingPlan.MaxPedigree;
         var levelOnly = raisingMode != RaisingMode.Breed;
         IReadOnlyList<BreedingForm> forms = !levelOnly && RaceChocobo.AreBagsLoaded ? RaceChocobo.GetForms() : [];
-        if (!levelOnly && (!matched || editTarget))
-        {
-            DrawFeatherChoice(forms, own);
-            var perfect = RaceCfg.GoalRequirePerfect;
-            if (Widgets.CheckRow(Text("Perfect"), ref perfect))
-            {
-                RaceCfg.GoalRequirePerfect = perfect;
-                ResetGoalPreview();
-                C.Save();
-            }
-            if (editTarget && ImGui.SmallButton(Text("Apply"))) editTarget = false;
-        }
-
         var goal = Configured(levelOnly);
         var keepRacer = !pedigreeRun && KeepsRacer(goal, own);
         if (!keepRacer || own != null) DrawTrainingOptions(keepRacer ? own : null, pedigreeRun);
@@ -187,9 +155,49 @@ public unsafe partial class PluginUI
         if (!keepRacer && !GoalRun.Active && RaceChocobo.AreBagsLoaded) DrawSingleSteps();
     }
 
+    private static void DrawGoalChoice(GoalPlanner.Adult? own)
+    {
+        var goal = Configured(false);
+        var breeding = raisingMode == RaisingMode.Breed;
+        var matched = breeding && own != null && GoalPlanner.Achieved(own, goal);
+        var colour = goal.Colour == 0 ? Text("Any") : ColourLabel(goal.Colour);
+        var target = breeding ? $"G9   ·   {colour}" + (goal.RequirePerfect ? $"   ·   {Text("Foal")}" : "")
+            : Text(raisingMode.ToString());
+        if (matched) target += $"   ·   {Text("Confirmed")}";
+
+        // The match only determines the initial state. The header controls all later changes.
+        if (resetGoalFold)
+        {
+            ImGui.SetNextItemOpen(!matched);
+            resetGoalFold = false;
+        }
+        ImGuiLayout.DrawCollapsingSection($"{Text("Target")}   ·   {target}", "RacerGoalChoice", ImGuiTreeNodeFlags.None, () =>
+        {
+            Widgets.ComboRow(Text("Mode"), Text(raisingMode.ToString()), () =>
+            {
+                foreach (var mode in new[] { RaisingMode.OnlyRace, RaisingMode.Pedigree, RaisingMode.Breed })
+                {
+                    if (!ImGui.Selectable(Text(mode.ToString()), mode == raisingMode)) continue;
+                    raisingMode = mode;
+                    ResetGoalPreview();
+                }
+            });
+            if (raisingMode != RaisingMode.Breed) return;
+            DrawFeatherChoice(RaceChocobo.AreBagsLoaded ? RaceChocobo.GetForms() : [], own);
+            var perfect = RaceCfg.GoalRequirePerfect;
+            if (Widgets.CheckRow(Text("Perfect"), ref perfect))
+            {
+                RaceCfg.GoalRequirePerfect = perfect;
+                ResetGoalPreview();
+                C.Save();
+            }
+        });
+    }
+
     private static void ResetAfterStart()
     {
-        approveCurrent = editTarget = false;
+        resetGoalFold = true;
+        approveCurrent = false;
         previewAt = 0;
     }
 

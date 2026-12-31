@@ -2,25 +2,28 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility.Raii;
 using Lumina.Excel.Sheets;
+using Saucy.ChocoboBreeding;
 using Saucy.ChocoboRacing;
 using Saucy.Resources.Games;
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+using RaceChocoboManager = FFXIVClientStructs.FFXIV.Client.Game.RaceChocoboManager;
 
 namespace Saucy;
 
-public partial class PluginUI
+public unsafe partial class PluginUI
 {
     private static readonly ChocoboRaceRoulette[] RaceRoulettes =
     [
-        ChocoboRaceRoulette.RandomNpc,
-        ChocoboRaceRoulette.SagoliiRoadNpc,
-        ChocoboRaceRoulette.CostaDelSolNpc,
-        ChocoboRaceRoulette.TranquilPathsNpc,
         ChocoboRaceRoulette.Random,
         ChocoboRaceRoulette.SagoliiRoad,
         ChocoboRaceRoulette.CostaDelSol,
         ChocoboRaceRoulette.TranquilPaths,
+        ChocoboRaceRoulette.RandomNpc,
+        ChocoboRaceRoulette.SagoliiRoadNpc,
+        ChocoboRaceRoulette.CostaDelSolNpc,
+        ChocoboRaceRoulette.TranquilPathsNpc,
     ];
 
     private static readonly (uint Id, bool Header)[] RaceItemLayout =
@@ -34,22 +37,153 @@ public partial class PluginUI
 
     private static string BreedingTab => $"{ChocoboBreeding.GoalRun.Text("Tab")}###SaucyChocoboBreeding";
 
-    private static void DrawChocoboPanel() =>
+    private static string RaceText(string key) =>
+        GamesStrings.ResourceManager.GetString("RacePanel" + key, GamesStrings.Culture) ?? key;
+
+    private static string RaceTab => $"{RaceText("Tab")}###SaucyChocoboRacing";
+
+    private void DrawChocoboPanel() =>
         SaucyWidgets.Tabs("###Chocobo",
-            ($"{GamesStrings.Racing}###SaucyChocoboRacing", DrawChocoboRacingPanel),
+            (RaceTab, DrawChocoboRacingPanel),
             (BreedingTab, DrawChocoboBreedingPanel));
 
-    private static void DrawChocoboRacingPanel()
+    private void DrawChocoboRacingPanel()
     {
-        SaucyTheme.DrawSection(GamesStrings.Options, null, DrawChocoboRacingOptions);
-        SaucyTheme.DrawSection(GamesStrings.RaceSettings, null, DrawChocoboRaceSettings);
-        SaucyTheme.DrawSection(GamesStrings.Pacing, null, DrawChocoboRacePacing);
-        SaucyTheme.DrawSection(GamesStrings.Items, null, DrawChocoboRaceItems);
-        SaucyTheme.DrawSection(GamesStrings.Abilities, null, DrawChocoboRaceAbilities);
-        if (C.ShowDebugUi)
+        RaceChocobo.RequestIfMissing();
+        var bird = RaceChocobo.ReadAdult();
+        var running = ChocoboRacingSession.IsEnabled;
+        var raising = BreedingRun.IsRunning || StableErrand.IsRunning || PermissionDiscard.IsRunning;
+        var gates = GoldSaucerGateRunner.Owns(ModuleNames.ChocoboRacing);
+        SaucyTheme.DrawSection(RaceText(running ? "Running" : "Plan"), null, () =>
         {
-            SaucyTheme.DrawSection("Debug", null, DrawChocoboRaceDebug);
+            if (bird != null)
+            {
+                var rating = RaceChocoboManager.Instance()->GetRating();
+                ImGui.TextWrapped($"{ColourLabel(bird.Stock.Colour)}   G{bird.Stock.Pedigree}   Lv.{bird.Rank}   ·   {RaceText("Rating")} {rating}");
+            }
+
+            if (running) DrawRaceProgress(raising, gates);
+            if (raising || gates)
+            {
+                if (!running)
+                {
+                    var status = BreedingRun.IsRunning ? BreedingRun.Status : StableErrand.Status;
+                    if (!string.IsNullOrEmpty(status)) ImGui.TextWrapped(Loc.T(status));
+                }
+                if (raising && GoalRun.Leveling)
+                {
+                    var training = GoalRun.TrainingStats.Length > 0;
+                    ImGui.TextWrapped(RaceText(GoalRun.TrainingOnly ? "TrainingOnly" : training ? "RaiseTraining" : "RaiseRace"));
+                }
+                if (ImGui.Button(RaceText(gates ? "ViewGates" : "ViewRaising")))
+                    OpenPage(gates ? NavItem.GateRunner : NavItem.ChocoboBreeding);
+            }
+            else if (running)
+            {
+                if (Widgets.DangerButton($"{RaceText("Stop")}###StopRaces")) ChocoboRacingSession.SetEnabled(false);
+            }
+            else DrawRaceSetup(bird);
+        });
+
+        var pacing = RaceCfg.DynamicStaminaManagement ? RaceText("Adaptive") :
+            Loc.Format(RaceText("FixedSummary"), RaceCfg.FinalSprintPercent);
+        var path = RaceText(RaceCfg.UsePredictiveDriver ? "Predict" : "Basic");
+        RaceSection("Driving", $"{path}   ·   {pacing}", DrawRaceDriving);
+        var skills = !RaceCfg.UseAbilities ? RaceText("NoSkills") :
+            HasSuperSprint(bird) ? SprintLabel() : RaceText("AutoSkills");
+        RaceSection("Tools", $"{skills}   ·   {ItemSummary()}", () => DrawRaceTools(bird));
+        RaceSection("More", Loc.Format(RaceText("MoreSummary"), RaceCfg.CooldownSeconds), DrawRaceExtras);
+    }
+
+    private static void RaceSection(string name, string summary, System.Action draw)
+    {
+        var title = RaceText(name);
+        var full = $"{title}    ·    {summary}";
+        var fits = ImGui.CalcTextSize(full).X + ImGui.GetFrameHeight() * 2 < Widgets.Available;
+        ImGuiLayout.DrawCollapsingSection(fits ? full : title, $"Race{name}", ImGuiTreeNodeFlags.None, draw);
+    }
+
+    private static string RouletteName(ChocoboRaceRoulette roulette)
+    {
+        var name = Svc.Data.GetExcelSheet<ContentRoulette>().GetRowOrDefault((uint)roulette)?.Name.ToString();
+        if (string.IsNullOrWhiteSpace(name)) return roulette.ToString();
+        var split = name.IndexOf('：');
+        return split >= 0 && split + 1 < name.Length ? name[(split + 1)..] : name;
+    }
+
+    private static void DrawRaceTrack()
+    {
+        Widgets.ComboRow(GamesStrings.Track, RouletteName(RaceCfg.Roulette), static () =>
+        {
+            foreach (var roulette in RaceRoulettes)
+            {
+                if (roulette == ChocoboRaceRoulette.RandomNpc)
+                {
+                    ImGui.Separator();
+                    ImGui.TextDisabled(RaceText("Practice"));
+                }
+                if (!ImGui.Selectable($"{RouletteName(roulette)}###Course{(int)roulette}", roulette == RaceCfg.Roulette)) continue;
+                RaceCfg.Roulette = roulette;
+                C.Save();
+            }
+        });
+    }
+
+    private static void DrawRaceSetup(GoalPlanner.Adult? bird)
+    {
+        DrawRaceTrack();
+        var goal = RaceOptions.Goal(RaceCfg);
+        Widgets.ComboRow(RaceText("Goal"), RaceText(goal.ToString()), () =>
+        {
+            foreach (var option in Enum.GetValues<RaceGoal>())
+            {
+                if (!ImGui.Selectable(RaceText(option.ToString()), option == goal)) continue;
+                RaceOptions.SetGoal(RaceCfg, option);
+                goal = option;
+                C.Save();
+            }
+        });
+        var rank = goal == RaceGoal.Rank40;
+        var count = Math.Clamp(RaceCfg.RaceCount, 1, GoldSaucerRunSettingsUi.MaxCount);
+        if (!rank && Widgets.NumberRow(goal == RaceGoal.Wins ? RaceText("WinCount") : GamesStrings.RacesToRun,
+            ref count, 1, GoldSaucerRunSettingsUi.MaxCount))
+        {
+            RaceCfg.RaceCount = count;
+            C.Save();
         }
+        if (ChocoboRacingSession.Track != RaceCfg.Roulette)
+            SaucyTheme.TextWarningWrapped(Loc.Format(RaceText("Rewarded"), RouletteName(ChocoboRacingSession.Track)));
+        if (goal == RaceGoal.Wins) SaucyTheme.TextDisabledWrapped(RaceText("WinsHelp"));
+        if (rank) SaucyTheme.TextDisabledWrapped(RaceText("RankHelp"));
+
+        var noBird = RaceChocobo.IsLoaded && bird == null;
+        var reached = rank && bird?.Rank >= ChocoboBreedingPlan.RetireRank;
+        if (noBird || reached) ImGui.TextWrapped(RaceText(noBird ? "NoBird" : "RankReached"));
+        if (!noBird && !reached && Widgets.PrimaryButton($"{RaceText("Start")}###StartRaces"))
+            ChocoboRacingSession.SetEnabled(true);
+        if (!noBird && !reached && ImGui.GetContentRegionAvail().X > ButtonWidth(RaceText("Start")) + ButtonWidth(RaceText("GoRaise")) + ImGui.GetStyle().ItemSpacing.X)
+            ImGui.SameLine();
+        if (ImGui.Button(RaceText("GoRaise"))) SaucyWidgets.TabToOpen = BreedingTab;
+    }
+
+    private static void DrawRaceProgress(bool raising, bool gates)
+    {
+        var rank = GoalRun.Leveling ? ChocoboBreedingPlan.MaxRank : ChocoboRacingSession.EffectiveRankGoal;
+        var goal = gates ? RaceText("Gates") : rank > 0 ? Loc.Format(GamesStrings.RaceUntilRankX, rank)
+            : Loc.Format(RaceText(RaceCfg.WinsOnly ? "WinsProgress" : "FinishesProgress"),
+                Math.Max(1, RaceCfg.RaceCount) - ChocoboRacingSession.RemainingRaces, Math.Max(1, RaceCfg.RaceCount));
+        if (raising && !gates) goal = $"{RaceText("Raising")}   ·   {goal}";
+        ImGui.TextColored(HighlightBird, goal);
+        var reading = ChocoboRacingSession.ReadRace();
+        var seconds = ChocoboRacingSession.QueueDelaySeconds;
+        var status = reading?.Finished == true || ChocoboRacingSession.Settling ? RaceText("Settling")
+            : seconds > 0 ? Loc.Format(RaceText("NextQueue"), seconds) : Loc.T(ChocoboRacingSession.Status);
+        ImGui.TextWrapped($"{RouletteName(ChocoboRacingSession.Track)}   ·   {status}");
+        if (reading is { } live)
+            ImGui.ProgressBar(live.Progress / 100f, new Vector2(-1, 0),
+                Loc.Format(RaceText("Live"), live.Place, live.Progress, live.Stamina));
+        if (ChocoboRaceDriver.IsPausedForManualInput)
+            SaucyTheme.TextWarningWrapped(Loc.Format(GamesStrings.ManualInputDetectedControlPausedX, ChocoboRaceDriver.ManualPauseSecondsLeft));
     }
 
     private static void DrawChocoboRaceDebug()
@@ -64,48 +198,170 @@ public partial class PluginUI
         ImGuiComponents.HelpMarker(Loc.T("Draws the lanes ahead, where the steering is heading, where the chocobo would stop if it let go now, and the panel or box it has picked. Only while the debug UI is on."));
     }
 
-    private static string RouletteName(ChocoboRaceRoulette roulette) =>
-        Svc.Data.GetExcelSheet<ContentRoulette>().GetRowOrDefault((uint)roulette)?.Name.ToString() is { Length: > 0 } name
-            ? name
-            : roulette.ToString();
-
-    private static void DrawChocoboRacingOptions()
+    private static void DrawRaceDriving()
     {
-        Widgets.ComboRow(GamesStrings.Track, RouletteName(RaceCfg.Roulette), static () =>
+        var predictive = RaceCfg.UsePredictiveDriver;
+        if (Widgets.CheckRow(RaceText("Predict"), ref predictive))
         {
-            foreach (var roulette in RaceRoulettes)
-            {
-                if (ImGui.Selectable(RouletteName(roulette), roulette == RaceCfg.Roulette))
-                {
-                    RaceCfg.Roulette = roulette;
-                    C.Save();
-                }
-            }
-        });
+            RaceCfg.UsePredictiveDriver = predictive;
+            C.Save();
+        }
+        SaucyTheme.TextDisabledWrapped(RaceText(predictive ? "PredictHelp" : "BasicHelp"));
 
-        var stopAtRank40 = RaceCfg.StopAtRank40;
-        var raceLimitHelp = stopAtRank40 ? GamesStrings.RaceCountUnusedWhileStopAtRank40 : null;
-        using (ImRaii.Disabled(stopAtRank40))
+        var adaptive = RaceCfg.DynamicStaminaManagement;
+        Widgets.ComboRow(RaceText("Pace"), RaceText(adaptive ? "Adaptive" : "Fixed"), () =>
         {
-            DrawRaceCount(raceLimitHelp);
-            var winsOnly = RaceCfg.WinsOnly;
-            if (Widgets.CheckRow(GamesStrings.CountWinsOnly, ref winsOnly, disabledHelp: raceLimitHelp))
+            if (ImGui.Selectable(RaceText("Adaptive"), adaptive)) adaptive = true;
+            if (ImGui.Selectable(RaceText("Fixed"), !adaptive)) adaptive = false;
+        });
+        if (RaceCfg.DynamicStaminaManagement != adaptive)
+        {
+            RaceCfg.DynamicStaminaManagement = adaptive;
+            C.Save();
+        }
+        if (!adaptive)
+        {
+            var start = Math.Clamp(RaceCfg.FinalSprintPercent, 0, 100);
+            if (Widgets.NumberRow(RaceText("PushFrom"), ref start, 0, 100, format: "%d%%"))
             {
-                RaceCfg.WinsOnly = winsOnly;
+                RaceCfg.FinalSprintPercent = start;
                 C.Save();
             }
         }
+        SaucyTheme.TextDisabledWrapped(RaceText(adaptive ? "AdaptiveHelp" : "FixedHelp"));
 
-        if (Widgets.CheckRow(GamesStrings.StopAtRank40, ref stopAtRank40, GamesStrings.StopAtRank40Help))
+        var preferLanes = !RaceCfg.FreeLane;
+        if (Widgets.CheckRow(RaceText("PreferLanes"), ref preferLanes))
         {
-            RaceCfg.StopAtRank40 = stopAtRank40;
+            RaceCfg.FreeLane = !preferLanes;
+            C.Save();
+        }
+        if (!preferLanes) return;
+        var min = Math.Clamp(RaceCfg.PreferredLaneMin, 1, 8);
+        var max = Math.Clamp(RaceCfg.PreferredLaneMax, min, 8);
+        var changed = Widgets.NumberRow(RaceText("LeftLane"), ref min, 1, max);
+        changed |= Widgets.NumberRow(RaceText("RightLane"), ref max, min, 8);
+        if (changed)
+        {
+            RaceCfg.PreferredLaneMin = min;
+            RaceCfg.PreferredLaneMax = max;
+            C.Save();
+        }
+        SaucyTheme.TextDisabledWrapped(RaceText("LaneHelp"));
+    }
+
+    private static bool HasSuperSprint(GoalPlanner.Adult? bird) => bird != null &&
+        (bird.Stock.Ability == ChocoboRaceDriver.SuperSprintAbility || RaceChocobo.LearnedAbility == ChocoboRaceDriver.SuperSprintAbility);
+
+    private static string SprintLabel() =>
+        RaceText("Sprint" + RaceOptions.Sprint(RaceCfg, ChocoboRaceDriver.SuperSprintAbility));
+
+    private static string ItemSummary()
+    {
+        var allowed = 0;
+        var total = 0;
+        foreach (var (id, header) in RaceItemLayout)
+        {
+            if (header) continue;
+            total++;
+            if (!RaceCfg.ExcludedItems.Contains(id)) allowed++;
+        }
+        return allowed == 0 ? RaceText("NoItems") : allowed == total ? RaceText("AllItems") :
+            Loc.Format(RaceText("ItemsAllowed"), allowed);
+    }
+
+    private static void DrawRaceTools(GoalPlanner.Adult? bird)
+    {
+        var enabled = RaceCfg.UseAbilities;
+        if (Widgets.SwitchRow(RaceText("AutoSkills"), ref enabled))
+        {
+            RaceCfg.UseAbilities = enabled;
+            C.Save();
+        }
+        if (enabled)
+        {
+            var sprint = HasSuperSprint(bird);
+            if (sprint) DrawSprintChoice();
+            ImGuiLayout.DrawCollapsingSection(RaceText(sprint ? "OtherSkills" : "AllowedSkills"), "RaceSkills",
+                ImGuiTreeNodeFlags.None, () => DrawChocoboRaceAbilities(sprint));
+        }
+        ImGuiLayout.DrawCollapsingSection($"{RaceText("AllowedItems")}   ·   {ItemSummary()}", "RaceItems",
+            ImGuiTreeNodeFlags.None, DrawChocoboRaceItems);
+    }
+
+    private static void DrawSprintChoice()
+    {
+        const uint ability = ChocoboRaceDriver.SuperSprintAbility;
+        var choice = RaceOptions.Sprint(RaceCfg, ability);
+        Widgets.ComboRow(RaceChocobo.AbilityName((byte)ability), SprintLabel(), () =>
+        {
+            foreach (var option in Enum.GetValues<SprintChoice>())
+            {
+                if (!ImGui.Selectable(RaceText("Sprint" + option), option == choice)) continue;
+                RaceOptions.SetSprint(RaceCfg, ability, option);
+                choice = option;
+                C.Save();
+            }
+        });
+
+        var hint = choice switch
+        {
+            SprintChoice.Disabled => "SprintOffHelp",
+            SprintChoice.Early => RaceCfg.UsePredictiveDriver ? "EarlyHelp" : "EarlyBasicHelp",
+            _ => RaceCfg.UsePredictiveDriver ? "AutoHelp" : "AutoBasicHelp"
+        };
+        SaucyTheme.TextDisabledWrapped(RaceText(hint));
+    }
+
+    private static void DrawChocoboRaceAbilities(bool separateSprint)
+    {
+        SaucyTheme.TextDisabledWrapped(RaceText("SkillHelp"));
+        using var table = ImRaii.Table("###SaucyRaceAbilities", RaceChoiceColumns());
+        if (!table) return;
+        foreach (var (name, ids, description) in abilityFamilies ??= BuildAbilityFamilies())
+        {
+            if (separateSprint && ids.Contains(ChocoboRaceDriver.SuperSprintAbility)) continue;
+            ImGui.TableNextColumn();
+            using var id = ImRaii.PushId((int)ids[0]);
+            var allowed = !ids.Exists(RaceCfg.ExcludedAbilities.Contains);
+            if (Widgets.Check(name, ref allowed))
+            {
+                RaceCfg.ExcludedAbilities.RemoveAll(ids.Contains);
+                if (!allowed) RaceCfg.ExcludedAbilities.AddRange(ids);
+                C.Save();
+            }
+            if (description.Length > 0 && ImGui.IsItemHovered()) ImGui.SetTooltip(description);
+        }
+    }
+
+    private static int RaceChoiceColumns() =>
+        Math.Clamp((int)(Widgets.Available / (ImGui.GetFontSize() * 13f)), 1, 3);
+
+    private static void DrawRaceExtras()
+    {
+        var cooldown = Math.Clamp(RaceCfg.CooldownSeconds, 1, 60);
+        if (Widgets.NumberRow(RaceText("Interval"), ref cooldown, 1, 60))
+        {
+            RaceCfg.CooldownSeconds = cooldown;
             C.Save();
         }
 
-        if (RaceCfg.StopAtRank40)
+        var ping = Math.Clamp(RaceCfg.PingCorrection, 0, 5);
+        if (Widgets.NumberRow(RaceText("Jump"), ref ping, 0, 5, format: $"{ping * 50} ms"))
         {
-            ImGui.TextDisabled(GamesStrings.RaceCountUnusedWhileStopAtRank40);
+            RaceCfg.PingCorrection = ping;
+            C.Save();
         }
+        SaucyTheme.TextDisabledWrapped(RaceText("JumpHelp"));
+        ImGui.Separator();
+
+        var learning = RaceCfg.LearnRaceChoices;
+        if (Widgets.CheckRow(RaceText("Learn"), ref learning, GamesStrings.LearnRaceChoicesHelp))
+        {
+            RaceCfg.LearnRaceChoices = learning;
+            C.Save();
+        }
+        SaucyTheme.TextDisabledWrapped(RaceText("LearnHelp"));
 
         var diagnostics = RaceCfg.RaceDiagnostics;
         if (Widgets.CheckRow(GamesStrings.RecordRaceDiagnostics, ref diagnostics, GamesStrings.RecordRaceDiagnosticsHelp))
@@ -113,212 +369,31 @@ public partial class PluginUI
             RaceCfg.RaceDiagnostics = diagnostics;
             C.Save();
         }
-
-        var learning = RaceCfg.LearnRaceChoices;
-        if (Widgets.CheckRow(GamesStrings.LearnRaceChoices, ref learning, GamesStrings.LearnRaceChoicesHelp))
+        SaucyTheme.TextDisabledWrapped(RaceText("LogHelp"));
+        if (C.ShowDebugUi) DrawChocoboRaceDebug();
+        if (ChocoboRaceCofferTrial.LastLoadNote.Length > 0)
         {
-            RaceCfg.LearnRaceChoices = learning;
-            C.Save();
+            ImGui.Separator();
+            ImGui.TextWrapped(Loc.Format(GamesStrings.LearnedRacesAndSpotsXY, ChocoboRaceCofferTrial.Races, ChocoboRaceCofferTrial.SpotCount));
+            DrawLearnReset();
         }
+    }
 
-        ImGui.TextDisabled(Loc.Format(GamesStrings.LearnedRacesAndSpotsXY, ChocoboRaceCofferTrial.Races, ChocoboRaceCofferTrial.SpotCount));
-        if (ImGui.Button(GamesStrings.ResetLearnedRaceData))
-        {
+    private static void DrawLearnReset()
+    {
+        if (Widgets.DangerButton(GamesStrings.ResetLearnedRaceData))
             ImGui.OpenPopup("###SaucyResetRaceLearn");
-        }
 
-        if (ImGui.BeginPopupModal("###SaucyResetRaceLearn", ImGuiWindowFlags.AlwaysAutoResize))
+        if (!ImGui.BeginPopupModal("###SaucyResetRaceLearn", ImGuiWindowFlags.AlwaysAutoResize)) return;
+        ImGui.TextWrapped(GamesStrings.ResetLearnedRaceDataConfirm);
+        if (Widgets.DangerButton(GamesStrings.ResetLearnedRaceData))
         {
-            ImGui.TextWrapped(GamesStrings.ResetLearnedRaceDataConfirm);
-            if (ImGui.Button(GamesStrings.ResetLearnedRaceData))
-            {
-                ChocoboRaceCofferTrial.Reset();
-                ImGui.CloseCurrentPopup();
-            }
-
-            ImGui.SameLine();
-            if (ImGui.Button(GamesStrings.Cancel))
-            {
-                ImGui.CloseCurrentPopup();
-            }
-
-            ImGui.EndPopup();
+            ChocoboRaceCofferTrial.Reset();
+            ImGui.CloseCurrentPopup();
         }
-
-        if (!ChocoboRacingSession.IsEnabled)
-        {
-            return;
-        }
-
-        ImGui.TextDisabled(Loc.T(ChocoboRacingSession.Status));
-        var rankGoal = ChocoboBreeding.GoalRun.Leveling
-            ? ChocoboBreeding.ChocoboBreedingPlan.MaxRank : ChocoboRacingSession.EffectiveRankGoal;
-        ImGui.TextDisabled(rankGoal > 0
-            ? Loc.Format(GamesStrings.RaceUntilRankX, rankGoal)
-            : Loc.Format(RaceCfg.WinsOnly ? GamesStrings.WinsLeftThisSessionX : GamesStrings.RacesLeftThisSessionX, ChocoboRacingSession.RemainingRaces));
-        if (ChocoboRaceDriver.IsPausedForManualInput)
-        {
-            SaucyTheme.TextWarning(Loc.Format(GamesStrings.ManualInputDetectedControlPausedX, ChocoboRaceDriver.ManualPauseSecondsLeft));
-        }
-    }
-
-    private static void DrawRaceCount(string? disabledHelp = null)
-    {
-        var count = Math.Max(1, RaceCfg.RaceCount);
-        if (Widgets.NumberRow(GamesStrings.RacesToRun, ref count, 1, GoldSaucerRunSettingsUi.MaxCount, disabledHelp: disabledHelp))
-        {
-            RaceCfg.RaceCount = count;
-            C.Save();
-        }
-    }
-
-    private static void DrawChocoboRaceSettings()
-    {
-        var ping = RaceCfg.PingCorrection;
-        var pingLabel = ping switch
-        {
-            0 => GamesStrings.Low,
-            1 => GamesStrings.Medium,
-            2 => GamesStrings.High,
-            3 => Loc.T("Starlink"),
-            4 => Loc.T("ISS"),
-            5 => Loc.T("Voyager 1"),
-            _ => ping.ToString()
-        };
-        if (Widgets.NumberRow(GamesStrings.LatencyCompensation, ref ping, 0, 5, format: pingLabel, help: GamesStrings.LatencyCompensationHelp))
-        {
-            RaceCfg.PingCorrection = ping;
-            C.Save();
-        }
-
-        var cooldown = RaceCfg.CooldownSeconds;
-        if (Widgets.NumberRow(GamesStrings.CooldownBetweenRacesSeconds, ref cooldown, 1, 60))
-        {
-            RaceCfg.CooldownSeconds = cooldown;
-            C.Save();
-        }
-
-        var freeLane = RaceCfg.FreeLane;
-        if (Widgets.CheckRow(GamesStrings.NoPreferredLane, ref freeLane))
-        {
-            RaceCfg.FreeLane = freeLane;
-            C.Save();
-        }
-
-        if (RaceCfg.FreeLane)
-        {
-            return;
-        }
-
-        var min = RaceCfg.PreferredLaneMin;
-        var max = RaceCfg.PreferredLaneMax;
-        ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
-        if (ImGui.SliderInt("###SaucyRaceLaneMin", ref min, 1, 8))
-        {
-            RaceCfg.PreferredLaneMin = Math.Min(min, RaceCfg.PreferredLaneMax);
-            C.Save();
-        }
-
         ImGui.SameLine();
-        ImGui.TextUnformatted("-");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(100 * ImGuiHelpers.GlobalScale);
-        if (ImGui.SliderInt($"{GamesStrings.PreferredLanes}###SaucyRaceLaneMax", ref max, 1, 8))
-        {
-            RaceCfg.PreferredLaneMax = Math.Max(max, RaceCfg.PreferredLaneMin);
-            C.Save();
-        }
-
-        Widgets.HelpMarker(GamesStrings.SaucyTriesToStayInOrBetweenTheseLanes);
-
-    }
-
-    private static void DrawChocoboRacePacing()
-    {
-        var predictive = RaceCfg.UsePredictiveDriver;
-        if (Widgets.CheckRow(ChocoboBreeding.GoalRun.Text("Predict"), ref predictive, ChocoboBreeding.GoalRun.Text("PredictHelp")))
-        {
-            RaceCfg.UsePredictiveDriver = predictive;
-            C.Save();
-        }
-
-        var dynamicStamina = RaceCfg.DynamicStaminaManagement;
-        if (Widgets.CheckRow(GamesStrings.DynamicStaminaManagement, ref dynamicStamina, GamesStrings.DynamicStaminaManagementHelp))
-        {
-            RaceCfg.DynamicStaminaManagement = dynamicStamina;
-            C.Save();
-        }
-
-        var finalSprint = RaceCfg.FinalSprintPercent;
-        using (ImRaii.Disabled(RaceCfg.DynamicStaminaManagement))
-        {
-            if (Widgets.NumberRow(GamesStrings.FinalSprintFrom, ref finalSprint, 0, 100, format: "%d%%",
-                    help: GamesStrings.FinalSprintFromHelp,
-                    disabledHelp: RaceCfg.DynamicStaminaManagement ? GamesStrings.FinalSprintFromUnusedWhileDynamicStamina : null))
-            {
-                RaceCfg.FinalSprintPercent = finalSprint;
-                C.Save();
-            }
-        }
-
-        if (RaceCfg.DynamicStaminaManagement)
-        {
-            ImGui.TextDisabled(GamesStrings.FinalSprintFromUnusedWhileDynamicStamina);
-        }
-    }
-
-    private static void DrawChocoboRaceAbilities()
-    {
-        var useAbilities = RaceCfg.UseAbilities;
-        if (Widgets.SwitchRow(GamesStrings.UseAbilities, ref useAbilities, GamesStrings.SaucyUsesTheEnabledAbilitiesWhenTheyHelp))
-        {
-            RaceCfg.UseAbilities = useAbilities;
-            C.Save();
-        }
-
-        if (!RaceCfg.UseAbilities)
-        {
-            return;
-        }
-
-        using (ImRaii.Disabled(RaceCfg.ExcludedAbilities.Contains(ChocoboRaceDriver.SuperSprintAbility)))
-        {
-            var sprintAtStart = RaceCfg.SuperSprintAtStart;
-            var superSprint = Svc.Data.GetExcelSheet<ChocoboRaceAbility>().GetRow(ChocoboRaceDriver.SuperSprintAbility).Name.ToString();
-            if (Widgets.CheckRow(Loc.Format(GamesStrings.UseXAtTheStart, superSprint), ref sprintAtStart, GamesStrings.UseXAtTheStartHelp))
-            {
-                RaceCfg.SuperSprintAtStart = sprintAtStart;
-                C.Save();
-            }
-        }
-
-        using var table = ImRaii.Table("###SaucyRaceAbilities", 3);
-        if (!table)
-        {
-            return;
-        }
-
-        foreach (var (name, ids, description) in abilityFamilies ??= BuildAbilityFamilies())
-        {
-            ImGui.TableNextColumn();
-            using var id = ImRaii.PushId((int)ids[0]);
-            var enabled = !ids.Exists(RaceCfg.ExcludedAbilities.Contains);
-            if (Widgets.Check(name, ref enabled))
-            {
-                RaceCfg.ExcludedAbilities.RemoveAll(ids.Contains);
-                if (!enabled)
-                {
-                    RaceCfg.ExcludedAbilities.AddRange(ids);
-                }
-
-                C.Save();
-            }
-
-            if (description.Length > 0 && ImGui.IsItemHovered())
-            {
-                ImGui.SetTooltip(description);
-            }
-        }
+        if (ImGui.Button(GamesStrings.Cancel)) ImGui.CloseCurrentPopup();
+        ImGui.EndPopup();
     }
 
     private static List<(string Name, List<uint> Ids, string Description)>? abilityFamilies;
@@ -349,9 +424,9 @@ public partial class PluginUI
 
     private static void DrawChocoboRaceItems()
     {
-        SaucyTheme.TextDisabledWrapped(GamesStrings.SaucyUsesTheEnabledItemsWhenTheyHelp);
+        SaucyTheme.TextDisabledWrapped(RaceText("ItemHelp"));
         var sheet = Svc.Data.GetExcelSheet<ChocoboRaceItem>();
-        using var table = ImRaii.Table("###SaucyRaceItems", 3);
+        using var table = ImRaii.Table("###SaucyRaceItems", RaceChoiceColumns());
         if (!table)
         {
             return;

@@ -8,6 +8,8 @@
   <ItemGroup>
     <Compile Include="../../Saucy/Games/ChocoboRacing/ChocoboRaceCofferTrial.cs" />
     <Compile Include="../../Saucy/Games/ChocoboRacing/RaceStart.cs" />
+    <Compile Include="../../Saucy/Games/ChocoboRacing/ChocoboRacingSettings.cs" />
+    <Compile Include="../../Saucy/Games/ChocoboRacing/RaceOptions.cs" />
     <Compile Include="../../Saucy/Games/ChocoboRacing/RacePace.cs" />
     <Compile Include="../../Saucy/Games/ChocoboRacing/RaceRoute.cs" />
     <Compile Include="../../Saucy/Games/ChocoboBreeding/ChocoboBreedingPlan.cs" />

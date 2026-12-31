@@ -23,6 +23,9 @@ public unsafe partial class PluginUI
     private static void DrawChocoboBreedingPanel()
     {
         RaceChocobo.RequestIfMissing();
+        if (ChocoboRacingSession.IsEnabled && !BreedingRun.IsRunning &&
+            ImGui.Button($"{RaceText("ViewRace")}###ViewRace"))
+            SaucyWidgets.TabToOpen = RaceTab;
         SaucyTheme.DrawSection(GoalRun.Text("Title"), null, DrawGoalBreeding);
         if (!RaceChocobo.IsLoaded) return;
         if (RaceChocobo.Progress.Rank > 0)
@@ -37,12 +40,10 @@ public unsafe partial class PluginUI
 
     private static void DrawSingleSteps()
     {
-        var steps = RaceChocobo.GetSteps().Where(step => step.Kind is not
-            (BreedingStepKind.Train or BreedingStepKind.Done or BreedingStepKind.Wait or BreedingStepKind.PraiseDressage)).ToList();
-        if (steps.Count == 0) return;
+        if (ChocoboBreedingPlan.SingleAction(RaceChocobo.GetSteps()) is not { } step) return;
         ImGuiLayout.DrawCollapsingSection(GoalRun.Text("Single"), "RacerSingleStep", ImGuiTreeNodeFlags.None, () =>
         {
-            if (steps.Any(s => s.Kind == BreedingStepKind.Retire))
+            if (step.Kind == BreedingStepKind.Retire)
             {
                 var retire = RaceCfg.RetireAutomatically;
                 if (Widgets.SwitchRow(GamesStrings.AnswerTheRetiringQuestionsForMe, ref retire, GamesStrings.AnswerTheRetiringQuestionsForMeHelp))
@@ -52,31 +53,15 @@ public unsafe partial class PluginUI
                 }
             }
 
-            var offered = false;
-            foreach (var step in steps)
+            if (step.Kind == BreedingStepKind.UnlockCovering)
             {
-                if (step.Kind == BreedingStepKind.UnlockCovering)
-                {
-                    using var disabled = ImRaii.Disabled(!Questionable.IsInstalled || Questionable.IsQuestingNow());
-                    if (ImGui.Button($"{GamesStrings.LetQuestionableDoTheQuest}###SaucyCoveringQuest"))
-                        RaceChocobo.TryStartCoveringQuest();
-                }
-                else if (step.Kind == BreedingStepKind.Race)
-                {
-                    using var disabled = ImRaii.Disabled(ChocoboRacingSession.IsEnabled);
-                    if (ImGui.Button($"{RaceChocobo.Describe(step)}###SaucyRaceUntilRank"))
-                        ChocoboRacingSession.SetEnabled(true, step.Number);
-                }
-                else
-                {
-                    ImGui.TextWrapped(RaceChocobo.Describe(step));
-                    if (!offered && StableErrand.TryGetCost(step, out var cost))
-                    {
-                        offered = true;
-                        DrawStableErrand(step, cost);
-                    }
-                }
+                using var disabled = ImRaii.Disabled(!Questionable.IsInstalled || Questionable.IsQuestingNow());
+                if (ImGui.Button($"{GamesStrings.LetQuestionableDoTheQuest}###SaucyCoveringQuest"))
+                    RaceChocobo.TryStartCoveringQuest();
+                return;
             }
+            ImGui.TextWrapped(RaceChocobo.Describe(step));
+            if (StableErrand.TryGetCost(step, out var cost)) DrawStableErrand(step, cost);
         });
     }
 
