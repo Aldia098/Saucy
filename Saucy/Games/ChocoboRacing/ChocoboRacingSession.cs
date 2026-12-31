@@ -99,8 +99,18 @@ internal static unsafe class ChocoboRacingSession
         }
     }
 
-    private static ChocoboRaceRoulette Track =>
-        EffectiveRankGoal > 0 && Cfg.Roulette >= ChocoboRaceRoulette.SagoliiRoadNpc ? ChocoboRaceRoulette.Random : Cfg.Roulette;
+    internal static ChocoboRaceRoulette Track => RaceOptions.Track(Cfg.Roulette, EffectiveRankGoal);
+
+    internal static RaceReading? ReadRace()
+    {
+        if (!IsEnabled || !IsInRace || !raceStarted || !ChocoboRaceReader.TryGetLocalRacer(out var racer)) return null;
+        return RaceReading.From(ChocoboRaceReader.GetPlace(racer), ChocoboRaceReader.GetProgressPercent(),
+            ChocoboRaceReader.GetStaminaPercent(racer), racer.HasFinished);
+    }
+
+    internal static int QueueDelaySeconds => !IsEnabled || finishPending || Status != "Waiting" ? 0 :
+        (int)Math.Max(0, (nextQueueAt - Environment.TickCount64 + 999) / 1000);
+    internal static bool Settling => resultHandled && IsInRace || finishPending && !IsInRace;
 
     public static void SetEnabled(bool on) => SetEnabled(on, 0);
 

@@ -1301,12 +1301,6 @@
   <data name="GoalPedigree" xml:space="preserve">
     <value>逐代提升血统 · G9 → 50 级</value>
   </data>
-  <data name="GoalAdjust" xml:space="preserve">
-    <value>调整目标</value>
-  </data>
-  <data name="GoalApply" xml:space="preserve">
-    <value>收起目标</value>
-  </data>
   <data name="GoalSingle" xml:space="preserve">
     <value>单步操作</value>
   </data>
@@ -1387,5 +1381,227 @@
   </data>
   <data name="GoalTile" xml:space="preserve">
     <value>配种、训练和比赛练级</value>
+  </data>
+  <data name="RacePanelTab" xml:space="preserve">
+    <value>比赛</value>
+  </data>
+  <data name="RacePanelPlan" xml:space="preserve">
+    <value>比赛安排</value>
+  </data>
+  <data name="RacePanelRunning" xml:space="preserve">
+    <value>本次比赛</value>
+  </data>
+  <data name="RacePanelRating" xml:space="preserve">
+    <value>羽力级</value>
+  </data>
+  <data name="RacePanelPractice" xml:space="preserve">
+    <value>练习赛 · 无报酬</value>
+  </data>
+  <data name="RacePanelGoal" xml:space="preserve">
+    <value>比赛目标</value>
+  </data>
+  <data name="RacePanelFinishes" xml:space="preserve">
+    <value>跑够指定场数</value>
+  </data>
+  <data name="RacePanelWins" xml:space="preserve">
+    <value>拿到指定胜场</value>
+  </data>
+  <data name="RacePanelRank40" xml:space="preserve">
+    <value>练到 40 级</value>
+  </data>
+  <data name="RacePanelWinCount" xml:space="preserve">
+    <value>要赢几场</value>
+  </data>
+  <data name="RacePanelWinsHelp" xml:space="preserve">
+    <value>只有第一名计入胜场，没赢就继续跑。</value>
+  </data>
+  <data name="RacePanelRankHelp" xml:space="preserve">
+    <value>到 40 级就停，保留赛鸟。要练到 50 级或喂饲料，请去「培养」。</value>
+  </data>
+  <data name="RacePanelRewarded" xml:space="preserve">
+    <value>练级需要有报酬的比赛，本次会改排「{0}」。</value>
+  </data>
+  <data name="RacePanelNoBird" xml:space="preserve">
+    <value>请先到「培养」登记参赛鸟。</value>
+  </data>
+  <data name="RacePanelRankReached" xml:space="preserve">
+    <value>当前赛鸟已经达到 40 级。</value>
+  </data>
+  <data name="RacePanelStart" xml:space="preserve">
+    <value>开始比赛</value>
+  </data>
+  <data name="RacePanelStop" xml:space="preserve">
+    <value>停止自动比赛</value>
+  </data>
+  <data name="RacePanelGoRaise" xml:space="preserve">
+    <value>去培养</value>
+  </data>
+  <data name="RacePanelViewRace" xml:space="preserve">
+    <value>查看当前比赛</value>
+  </data>
+  <data name="RacePanelViewGates" xml:space="preserve">
+    <value>查看机遇任务</value>
+  </data>
+  <data name="RacePanelViewRaising" xml:space="preserve">
+    <value>返回培养</value>
+  </data>
+  <data name="RacePanelGates" xml:space="preserve">
+    <value>由机遇任务安排比赛</value>
+  </data>
+  <data name="RacePanelRaising" xml:space="preserve">
+    <value>自动培养</value>
+  </data>
+  <data name="RacePanelRaiseTraining" xml:space="preserve">
+    <value>自动训练已开，升级后先训练，再继续比赛。</value>
+  </data>
+  <data name="RacePanelRaiseRace" xml:space="preserve">
+    <value>自动训练已关，本轮只比赛。</value>
+  </data>
+  <data name="RacePanelTrainingOnly" xml:space="preserve">
+    <value>本轮只训练，不排比赛。</value>
+  </data>
+  <data name="RacePanelWinsProgress" xml:space="preserve">
+    <value>已赢 {0:N0} / {1:N0} 场</value>
+  </data>
+  <data name="RacePanelFinishesProgress" xml:space="preserve">
+    <value>已跑 {0:N0} / {1:N0} 场</value>
+  </data>
+  <data name="RacePanelNextQueue" xml:space="preserve">
+    <value>{0} 秒后排下一场</value>
+  </data>
+  <data name="RacePanelSettling" xml:space="preserve">
+    <value>正在结算</value>
+  </data>
+  <data name="RacePanelLive" xml:space="preserve">
+    <value>第 {0} 名   ·   赛程 {1:0}%   ·   体力 {2:0}%</value>
+  </data>
+  <data name="RacePanelDriving" xml:space="preserve">
+    <value>选路与体力</value>
+  </data>
+  <data name="RacePanelPredict" xml:space="preserve">
+    <value>预判避障</value>
+  </data>
+  <data name="RacePanelBasic" xml:space="preserve">
+    <value>基础选路</value>
+  </data>
+  <data name="RacePanelPredictHelp" xml:space="preserve">
+    <value>提前判断怪物走向和陷阱位置，尽量在安全路线上捡箱子、踩加速板。</value>
+  </data>
+  <data name="RacePanelBasicHelp" xml:space="preserve">
+    <value>按眼前的路况转向和跳跃。超级冲刺也会改用固定条件判断。</value>
+  </data>
+  <data name="RacePanelPace" xml:space="preserve">
+    <value>普通加速</value>
+  </data>
+  <data name="RacePanelAdaptive" xml:space="preserve">
+    <value>根据体力自动调整</value>
+  </data>
+  <data name="RacePanelFixed" xml:space="preserve">
+    <value>自定持续加速起点</value>
+  </data>
+  <data name="RacePanelFixedSummary" xml:space="preserve">
+    <value>跑过 {0}% 后视体力加速</value>
+  </data>
+  <data name="RacePanelPushFrom" xml:space="preserve">
+    <value>跑到全程的</value>
+  </data>
+  <data name="RacePanelAdaptiveHelp" xml:space="preserve">
+    <value>按剩余赛程分配体力，够用就加速，吃紧时放慢。超级冲刺单独设置。</value>
+  </data>
+  <data name="RacePanelFixedHelp" xml:space="preserve">
+    <value>跑过这个位置，体力够撑到终点才会持续加速。超级冲刺的时机在「技能与道具」里设置。</value>
+  </data>
+  <data name="RacePanelPreferLanes" xml:space="preserve">
+    <value>指定偏好车道</value>
+  </data>
+  <data name="RacePanelLeftLane" xml:space="preserve">
+    <value>最左偏好车道</value>
+  </data>
+  <data name="RacePanelRightLane" xml:space="preserve">
+    <value>最右偏好车道</value>
+  </data>
+  <data name="RacePanelLaneHelp" xml:space="preserve">
+    <value>1 号道在最左侧。避障或捡道具时，赛鸟仍可离开这个范围。</value>
+  </data>
+  <data name="RacePanelTools" xml:space="preserve">
+    <value>技能与道具</value>
+  </data>
+  <data name="RacePanelNoSkills" xml:space="preserve">
+    <value>不自动放技能</value>
+  </data>
+  <data name="RacePanelAutoSkills" xml:space="preserve">
+    <value>自动使用主动技能</value>
+  </data>
+  <data name="RacePanelSprintAutomatic" xml:space="preserve">
+    <value>超级冲刺留到后程</value>
+  </data>
+  <data name="RacePanelSprintEarly" xml:space="preserve">
+    <value>优先在起跑时用超级冲刺</value>
+  </data>
+  <data name="RacePanelSprintDisabled" xml:space="preserve">
+    <value>不用超级冲刺</value>
+  </data>
+  <data name="RacePanelAutoHelp" xml:space="preserve">
+    <value>按剩余距离和实际耗体速度，估算何时发动能冲到终点。</value>
+  </data>
+  <data name="RacePanelAutoBasicHelp" xml:space="preserve">
+    <value>关闭预判时，跑过 80% 且至少还剩 35% 体力才会尝试。</value>
+  </data>
+  <data name="RacePanelEarlyHelp" xml:space="preserve">
+    <value>起跑时体力超过 90% 就尝试发动，错过后会在后程重新判断。</value>
+  </data>
+  <data name="RacePanelEarlyBasicHelp" xml:space="preserve">
+    <value>关闭预判时，体力能覆盖剩余赛程并留有余量才会尝试，可能晚于起跑。</value>
+  </data>
+  <data name="RacePanelSprintOffHelp" xml:space="preserve">
+    <value>保留这个技能，交给你手动使用。</value>
+  </data>
+  <data name="RacePanelAllowedSkills" xml:space="preserve">
+    <value>选择允许使用的技能</value>
+  </data>
+  <data name="RacePanelOtherSkills" xml:space="preserve">
+    <value>其他主动技能</value>
+  </data>
+  <data name="RacePanelSkillHelp" xml:space="preserve">
+    <value>只会使用赛鸟已学会的主动技能。鼠标停在名称上查看效果，被动技能自动生效。</value>
+  </data>
+  <data name="RacePanelAllowedItems" xml:space="preserve">
+    <value>选择允许使用的道具</value>
+  </data>
+  <data name="RacePanelNoItems" xml:space="preserve">
+    <value>不自动用道具</value>
+  </data>
+  <data name="RacePanelAllItems" xml:space="preserve">
+    <value>全部道具可用</value>
+  </data>
+  <data name="RacePanelItemsAllowed" xml:space="preserve">
+    <value>已选 {0} 种道具</value>
+  </data>
+  <data name="RacePanelItemHelp" xml:space="preserve">
+    <value>勾选的道具会择机使用，接近下个箱子时也会尝试腾空道具栏。鼠标停在名称上查看效果。</value>
+  </data>
+  <data name="RacePanelMore" xml:space="preserve">
+    <value>更多设置</value>
+  </data>
+  <data name="RacePanelMoreSummary" xml:space="preserve">
+    <value>间隔 {0} 秒 · 起跳补偿 · 学习与日志</value>
+  </data>
+  <data name="RacePanelInterval" xml:space="preserve">
+    <value>赛后等几秒再排队</value>
+  </data>
+  <data name="RacePanelJump" xml:space="preserve">
+    <value>起跳提前量</value>
+  </data>
+  <data name="RacePanelJumpHelp" xml:space="preserve">
+    <value>经常因延迟起跳太晚时再调高，每档提前 50 毫秒。</value>
+  </data>
+  <data name="RacePanelLearn" xml:space="preserve">
+    <value>从实跑中学习</value>
+  </data>
+  <data name="RacePanelLearnHelp" xml:space="preserve">
+    <value>记住箱子、陷阱和加速板的位置，用实跑结果调整起跳和避让。</value>
+  </data>
+  <data name="RacePanelLogHelp" xml:space="preserve">
+    <value>把每场的选路、碰撞和漏箱记录到本机，方便排查。关闭日志不影响学习。</value>
   </data>
 </root>

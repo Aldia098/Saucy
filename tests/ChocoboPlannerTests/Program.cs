@@ -12,6 +12,50 @@ void Check(bool ok, string message)
     checks++;
 }
 
+// The race panel is a different presentation of existing settings, not a profile migration.
+{
+    var cfg = new ChocoboRacingSettings
+    {
+        RaceCount = 12, WinsOnly = true, Roulette = ChocoboRaceRoulette.SagoliiRoad, FinalSprintPercent = 50,
+        DynamicStaminaManagement = false, UsePredictiveDriver = true, SuperSprintAtStart = false,
+        ExcludedAbilities = [2, 7], ExcludedItems = [9]
+    };
+    Check(RaceOptions.Goal(cfg) == RaceGoal.Wins, "original win target");
+    RaceOptions.SetGoal(cfg, RaceGoal.Rank40);
+    Check(cfg.WinsOnly && cfg.StopAtRank40 && RaceOptions.Goal(cfg) == RaceGoal.Rank40,
+        "rank goal takes precedence without erasing the dormant win preference");
+    RaceOptions.SetGoal(cfg, RaceGoal.Finishes);
+    Check(!cfg.StopAtRank40 && !cfg.WinsOnly && RaceOptions.Goal(cfg) == RaceGoal.Finishes, "count all finishes");
+    RaceOptions.SetGoal(cfg, RaceGoal.Wins);
+    Check(!cfg.StopAtRank40 && cfg.WinsOnly && cfg.RaceCount == 12, "restore wins and keep count");
+    foreach (var track in Enum.GetValues<ChocoboRaceRoulette>())
+    {
+        Check(RaceOptions.Track(track, 0) == track, "manual course selection");
+        foreach (var targetRank in new[] { 2, 40, 50 })
+            Check(RaceOptions.Track(track, targetRank) == ((int)track < 22 ? track : ChocoboRaceRoulette.Random),
+                "only no-reward courses are replaced for rank goals");
+    }
+    Check(RaceOptions.Sprint(cfg, 58) == SprintChoice.Automatic && cfg.ExcludedAbilities.SequenceEqual([2U, 7U]),
+        "viewing Super Sprint makes no change");
+    RaceOptions.SetSprint(cfg, 58, SprintChoice.Early);
+    Check(cfg.SuperSprintAtStart && RaceOptions.Sprint(cfg, 58) == SprintChoice.Early, "start preference");
+    RaceOptions.SetSprint(cfg, 58, SprintChoice.Disabled);
+    RaceOptions.SetSprint(cfg, 58, SprintChoice.Disabled);
+    Check(RaceOptions.Sprint(cfg, 58) == SprintChoice.Disabled && cfg.ExcludedAbilities.SequenceEqual([2U, 7U, 58U]),
+        "sprint disabled once, without excluding other skills");
+    RaceOptions.SetSprint(cfg, 58, SprintChoice.Automatic);
+    Check(!cfg.SuperSprintAtStart && cfg.ExcludedAbilities.SequenceEqual([2U, 7U]) && cfg.ExcludedItems.SequenceEqual([9U]) &&
+        !cfg.DynamicStaminaManagement && cfg.FinalSprintPercent == 50 && cfg.UsePredictiveDriver &&
+        cfg.Roulette == ChocoboRaceRoulette.SagoliiRoad, "acceleration, items and course are independent of Super Sprint");
+    Check(RaceReading.From(4, 45, 62, false) is { Place: 4, Progress: 45, Stamina: 62, Finished: false },
+        "live status");
+    Check(RaceReading.From(8, 99.7f, -1, true) is { Place: 8, Progress: 100, Stamina: 0, Finished: true } &&
+        RaceReading.From(1, -0.1f, 101, false) is { Place: 1, Progress: 0, Stamina: 100 }, "start and finish boundaries");
+    Check(RaceReading.From(0, 0, 80, false) == null && RaceReading.From(9, 31, 20, false) == null &&
+        RaceReading.From(1, float.NaN, 73, false) == null && RaceReading.From(1, 58, float.PositiveInfinity, false) == null,
+        "suppress unavailable telemetry");
+}
+
 var key = 0U;
 BreedingForm Bird(bool female, string sire, string dam, FormKind kind = FormKind.Retired, byte colour = 2, int uses = 9) =>
     new(100 + (uint)kind, kind, female, 9, uses, 58, SireStars: sire.Select(c => c - '0').ToArray(),
@@ -70,6 +114,25 @@ Check(Decide([proof,good,acorn]).Step?.Kind == BreedingStepKind.Wait, "wait for 
 Check(Decide([proof with { ReadyAt = now }],covers:0).Step?.Kind == BreedingStepKind.Collect, "collect last receipt");
 Check(Decide([proof,proof]).Reason == Reason.Unknown, "ambiguous receipt");
 var champion = new Adult(good, 42, 31);
+{
+    var maxStar = champion with { Rank = 10 };
+    Check(Achieved(maxStar, goal) && !Achieved(maxStar, colour), "a different colour still requires breeding on a perfect G9");
+    foreach (var sessions in new[] { 0, 1, 10 })
+    {
+        var steps = ChocoboBreedingPlan.GetSteps(new(10, 9, sessions, false, false), [], now);
+        Check(ChocoboBreedingPlan.SingleAction(steps) == null &&
+            steps.Any(s => s.Kind == BreedingStepKind.Race && s.Number == 50),
+            "hide redundant G9 single-step UI while preserving the actual leveling plan");
+    }
+    Check(ChocoboBreedingPlan.SingleAction(ChocoboBreedingPlan.GetSteps(new(35, 8, 0, false, true), [], now)) == null,
+        "the race-to-40 option is available on the race tab");
+    Check(ChocoboBreedingPlan.SingleAction(ChocoboBreedingPlan.GetSteps(null, [proof with { ReadyAt = now }], now))?.Kind
+        == BreedingStepKind.Collect, "manual receipt collection is still available");
+    Check(ChocoboBreedingPlan.SingleAction(ChocoboBreedingPlan.GetSteps(null, [first], now))?.Kind == BreedingStepKind.Register,
+        "standalone registration stays available");
+    Check(ChocoboBreedingPlan.SingleAction(ChocoboBreedingPlan.GetSteps(new(40, 8, 0, false, true), [], now))?.Kind
+        == BreedingStepKind.Retire, "manual retirement keeps its own confirmation settings");
+}
 Check(Decide([acorn], champion, retire:false).Step is { Kind: BreedingStepKind.Race, Number: 50 },
     "race a winner beyond retirement rank without retirement approval");
 Check(Decide([acorn], champion with { Rank = 50 }).Reason == Reason.Finished, "never retire a winner");

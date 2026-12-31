@@ -102,6 +102,13 @@ internal static class ChocoboBreedingPlan
     public static BreedingStep? RunStep(IEnumerable<BreedingStep> steps, bool train = false) =>
         steps.FirstOrDefault(step => step.Kind is not (BreedingStepKind.PraiseDressage or BreedingStepKind.Done) && (train || step.Kind != BreedingStepKind.Train));
 
+    // Racing and feed training already have dedicated actions with their own stop conditions.
+    public static BreedingStep? SingleAction(IEnumerable<BreedingStep> steps) =>
+        steps.FirstOrDefault(step => step.Kind is BreedingStepKind.Collect or BreedingStepKind.Register or
+            BreedingStepKind.BuyFirstForm or BreedingStepKind.BuyPermission or BreedingStepKind.Cover or
+            BreedingStepKind.UnlockCovering or BreedingStepKind.UnlearnAbility or BreedingStepKind.TeachDressage or
+            BreedingStepKind.Retire);
+
     public static int NextTrainedStat(IReadOnlyList<int> percents, IEnumerable<int> stats) =>
         stats.Where(stat => percents[stat] < FullStat).OrderBy(stat => percents[stat]).ThenBy(stat => stat).FirstOrDefault(-1);
 

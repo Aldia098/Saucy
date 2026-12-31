@@ -1301,12 +1301,6 @@
   <data name="GoalPedigree" xml:space="preserve">
     <value>Advance one pedigree at a time · G9 → rank 50</value>
   </data>
-  <data name="GoalAdjust" xml:space="preserve">
-    <value>Change goal</value>
-  </data>
-  <data name="GoalApply" xml:space="preserve">
-    <value>Done</value>
-  </data>
   <data name="GoalSingle" xml:space="preserve">
     <value>Single actions</value>
   </data>
@@ -1387,5 +1381,227 @@
   </data>
   <data name="GoalTile" xml:space="preserve">
     <value>Breed, train and race your chocobo</value>
+  </data>
+  <data name="RacePanelTab" xml:space="preserve">
+    <value>Race</value>
+  </data>
+  <data name="RacePanelPlan" xml:space="preserve">
+    <value>Race plan</value>
+  </data>
+  <data name="RacePanelRunning" xml:space="preserve">
+    <value>Current race</value>
+  </data>
+  <data name="RacePanelRating" xml:space="preserve">
+    <value>Rating</value>
+  </data>
+  <data name="RacePanelPractice" xml:space="preserve">
+    <value>Practice without rewards</value>
+  </data>
+  <data name="RacePanelGoal" xml:space="preserve">
+    <value>Stop after</value>
+  </data>
+  <data name="RacePanelFinishes" xml:space="preserve">
+    <value>Finish a set number of races</value>
+  </data>
+  <data name="RacePanelWins" xml:space="preserve">
+    <value>Win a set number of races</value>
+  </data>
+  <data name="RacePanelRank40" xml:space="preserve">
+    <value>Reach rank 40</value>
+  </data>
+  <data name="RacePanelWinCount" xml:space="preserve">
+    <value>Wins needed</value>
+  </data>
+  <data name="RacePanelWinsHelp" xml:space="preserve">
+    <value>Only first place counts. Other finishes lead to another race.</value>
+  </data>
+  <data name="RacePanelRankHelp" xml:space="preserve">
+    <value>Stop at rank 40 and keep the bird. Use Raising for rank 50 and feed training.</value>
+  </data>
+  <data name="RacePanelRewarded" xml:space="preserve">
+    <value>Leveling uses a rewarded course instead. This run will queue for {0}.</value>
+  </data>
+  <data name="RacePanelNoBird" xml:space="preserve">
+    <value>Register a race chocobo in Raising first.</value>
+  </data>
+  <data name="RacePanelRankReached" xml:space="preserve">
+    <value>This bird has already reached rank 40.</value>
+  </data>
+  <data name="RacePanelStart" xml:space="preserve">
+    <value>Start racing</value>
+  </data>
+  <data name="RacePanelStop" xml:space="preserve">
+    <value>Stop auto-racing</value>
+  </data>
+  <data name="RacePanelGoRaise" xml:space="preserve">
+    <value>Open Raising</value>
+  </data>
+  <data name="RacePanelViewRace" xml:space="preserve">
+    <value>View the active race</value>
+  </data>
+  <data name="RacePanelViewGates" xml:space="preserve">
+    <value>Open GATE runner</value>
+  </data>
+  <data name="RacePanelViewRaising" xml:space="preserve">
+    <value>Back to Raising</value>
+  </data>
+  <data name="RacePanelGates" xml:space="preserve">
+    <value>Scheduled by the GATE runner</value>
+  </data>
+  <data name="RacePanelRaising" xml:space="preserve">
+    <value>Raising</value>
+  </data>
+  <data name="RacePanelRaiseTraining" xml:space="preserve">
+    <value>Auto-training is on. Train after ranking up, then race again.</value>
+  </data>
+  <data name="RacePanelRaiseRace" xml:space="preserve">
+    <value>Auto-training is off. This run only races.</value>
+  </data>
+  <data name="RacePanelTrainingOnly" xml:space="preserve">
+    <value>Training only. No races will be queued.</value>
+  </data>
+  <data name="RacePanelWinsProgress" xml:space="preserve">
+    <value>Won {0:N0} / {1:N0}</value>
+  </data>
+  <data name="RacePanelFinishesProgress" xml:space="preserve">
+    <value>Finished {0:N0} / {1:N0} races</value>
+  </data>
+  <data name="RacePanelNextQueue" xml:space="preserve">
+    <value>Next queue in {0}s</value>
+  </data>
+  <data name="RacePanelSettling" xml:space="preserve">
+    <value>Waiting for results</value>
+  </data>
+  <data name="RacePanelLive" xml:space="preserve">
+    <value>Place {0}   ·   Course {1:0}%   ·   Stamina {2:0}%</value>
+  </data>
+  <data name="RacePanelDriving" xml:space="preserve">
+    <value>Route and stamina</value>
+  </data>
+  <data name="RacePanelPredict" xml:space="preserve">
+    <value>Predict obstacles</value>
+  </data>
+  <data name="RacePanelBasic" xml:space="preserve">
+    <value>Basic steering</value>
+  </data>
+  <data name="RacePanelPredictHelp" xml:space="preserve">
+    <value>Plan around moving monsters and traps, then look for boxes and boost pads.</value>
+  </data>
+  <data name="RacePanelBasicHelp" xml:space="preserve">
+    <value>Use basic steering and jump rules. Super Sprint also uses fixed thresholds.</value>
+  </data>
+  <data name="RacePanelPace" xml:space="preserve">
+    <value>Regular acceleration</value>
+  </data>
+  <data name="RacePanelAdaptive" xml:space="preserve">
+    <value>Adapt to stamina</value>
+  </data>
+  <data name="RacePanelFixed" xml:space="preserve">
+    <value>Choose when to push</value>
+  </data>
+  <data name="RacePanelFixedSummary" xml:space="preserve">
+    <value>Push after {0}% if able</value>
+  </data>
+  <data name="RacePanelPushFrom" xml:space="preserve">
+    <value>Start pushing at</value>
+  </data>
+  <data name="RacePanelAdaptiveHelp" xml:space="preserve">
+    <value>Speed up when stamina allows and ease off when it runs low. Super Sprint has its own timing.</value>
+  </data>
+  <data name="RacePanelFixedHelp" xml:space="preserve">
+    <value>After this point, keep accelerating if stamina can cover the remaining course. Set Super Sprint separately under Skills and items.</value>
+  </data>
+  <data name="RacePanelPreferLanes" xml:space="preserve">
+    <value>Prefer a range of lanes</value>
+  </data>
+  <data name="RacePanelLeftLane" xml:space="preserve">
+    <value>Leftmost preferred lane</value>
+  </data>
+  <data name="RacePanelRightLane" xml:space="preserve">
+    <value>Rightmost preferred lane</value>
+  </data>
+  <data name="RacePanelLaneHelp" xml:space="preserve">
+    <value>Lane 1 is on the left. Your bird can leave the range to dodge obstacles or collect items.</value>
+  </data>
+  <data name="RacePanelTools" xml:space="preserve">
+    <value>Skills and items</value>
+  </data>
+  <data name="RacePanelNoSkills" xml:space="preserve">
+    <value>Skills off</value>
+  </data>
+  <data name="RacePanelAutoSkills" xml:space="preserve">
+    <value>Use active skills automatically</value>
+  </data>
+  <data name="RacePanelSprintAutomatic" xml:space="preserve">
+    <value>Save Super Sprint for later</value>
+  </data>
+  <data name="RacePanelSprintEarly" xml:space="preserve">
+    <value>Try Super Sprint early</value>
+  </data>
+  <data name="RacePanelSprintDisabled" xml:space="preserve">
+    <value>Skip Super Sprint</value>
+  </data>
+  <data name="RacePanelAutoHelp" xml:space="preserve">
+    <value>Estimate when the remaining stamina will carry Super Sprint to the finish.</value>
+  </data>
+  <data name="RacePanelAutoBasicHelp" xml:space="preserve">
+    <value>After 80% of the course, check for at least 35% stamina and enough to finish.</value>
+  </data>
+  <data name="RacePanelEarlyHelp" xml:space="preserve">
+    <value>Try at the start with over 90% stamina. If the start is missed, reassess near the finish.</value>
+  </data>
+  <data name="RacePanelEarlyBasicHelp" xml:space="preserve">
+    <value>With prediction off, try as soon as stamina covers the remaining course plus a reserve.</value>
+  </data>
+  <data name="RacePanelSprintOffHelp" xml:space="preserve">
+    <value>Keep this ability for manual use.</value>
+  </data>
+  <data name="RacePanelAllowedSkills" xml:space="preserve">
+    <value>Choose active skills</value>
+  </data>
+  <data name="RacePanelOtherSkills" xml:space="preserve">
+    <value>Other active skills</value>
+  </data>
+  <data name="RacePanelSkillHelp" xml:space="preserve">
+    <value>Only learned active skills can be used. Hover for effects. Passive skills work automatically.</value>
+  </data>
+  <data name="RacePanelAllowedItems" xml:space="preserve">
+    <value>Choose items</value>
+  </data>
+  <data name="RacePanelNoItems" xml:space="preserve">
+    <value>Items off</value>
+  </data>
+  <data name="RacePanelAllItems" xml:space="preserve">
+    <value>All items allowed</value>
+  </data>
+  <data name="RacePanelItemsAllowed" xml:space="preserve">
+    <value>{0} items allowed</value>
+  </data>
+  <data name="RacePanelItemHelp" xml:space="preserve">
+    <value>Use checked items when useful or before the next box to free up space. Hover for effects.</value>
+  </data>
+  <data name="RacePanelMore" xml:space="preserve">
+    <value>Other settings</value>
+  </data>
+  <data name="RacePanelMoreSummary" xml:space="preserve">
+    <value>Queue delay {0}s, jump timing and logs</value>
+  </data>
+  <data name="RacePanelInterval" xml:space="preserve">
+    <value>Seconds before the next queue</value>
+  </data>
+  <data name="RacePanelJump" xml:space="preserve">
+    <value>Extra jump lead</value>
+  </data>
+  <data name="RacePanelJumpHelp" xml:space="preserve">
+    <value>If latency makes jumps late, increase one step at a time. Each step adds 50 ms.</value>
+  </data>
+  <data name="RacePanelLearn" xml:space="preserve">
+    <value>Learn from past races</value>
+  </data>
+  <data name="RacePanelLearnHelp" xml:space="preserve">
+    <value>Use local race results to adjust jumps, obstacle clearance and pickups.</value>
+  </data>
+  <data name="RacePanelLogHelp" xml:space="preserve">
+    <value>Save race details locally to help investigate missed boxes and collisions. Logging is independent of learning.</value>
   </data>
 </root>
