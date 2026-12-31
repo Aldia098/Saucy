@@ -12,5 +12,6 @@
     <Compile Include="../../Saucy/Games/ChocoboRacing/RaceRoute.cs" />
     <Compile Include="../../Saucy/Games/ChocoboBreeding/ChocoboBreedingPlan.cs" />
     <Compile Include="../../Saucy/Games/ChocoboBreeding/GoalPlanner.cs" />
+    <Compile Include="../../Saucy/Games/ChocoboBreeding/GoalEstimate.cs" />
   </ItemGroup>
 </Project>

@@ -70,7 +70,9 @@ Check(Decide([proof,good,acorn]).Step?.Kind == BreedingStepKind.Wait, "wait for 
 Check(Decide([proof with { ReadyAt = now }],covers:0).Step?.Kind == BreedingStepKind.Collect, "collect last receipt");
 Check(Decide([proof,proof]).Reason == Reason.Unknown, "ambiguous receipt");
 var champion = new Adult(good, 42, 31);
-Check(Decide([acorn], champion).Reason == Reason.Finished, "never retire a winner");
+Check(Decide([acorn], champion, retire:false).Step is { Kind: BreedingStepKind.Race, Number: 50 },
+    "race a winner beyond retirement rank without retirement approval");
+Check(Decide([acorn], champion with { Rank = 50 }).Reason == Reason.Finished, "never retire a winner");
 Check(Decide([acorn], champion with { ActualMask=15 }, retire:false).Reason == Reason.Protected, "protect current racer");
 Check(Decide([acorn], champion with { ActualMask=-1 }).Reason == Reason.Unknown, "invalid phenotype");
 Check(Decide([acorn], new Adult(good,39,15)).Step?.Kind == BreedingStepKind.Race, "train to 40");
@@ -113,7 +115,161 @@ Check(!CanFollow(new BreedingStep(BreedingStepKind.Register, Selected:ready), _=
 var returned=grown with { SlotKey=58 };
 Check(Decide([parent,returned],covers:1,target:1).Step?.Selected==returned, "generation 2");
 Check(Decide([parent,returned,ready],covers:0,target:1).Step?.Selected==ready, "register at cap");
-Check(Decide([parent,returned],new Adult(ready,1,31),covers:0,target:1).Reason==Reason.Finished,"stop with winner");
+Check(Decide([parent,returned],new Adult(grown,1,31),covers:0,target:1).Step is { Kind: BreedingStepKind.Race, Number: 50 },
+    "winning roll on the last cover still reaches 50");
+
+var pedigreeGoal = new Goal(1, RequirePerfect: false);
+var levelOnly = new Goal(0, LevelOnly: true);
+Decision PlanGoal(Goal target, BreedingForm[] bag, Adult? own = null, int covers = 8, int buys = 8, bool retire = true) =>
+    Next(own, bag, Assess(bag, target), target, now, covers, buys, retire);
+var starter = new Adult(Bird(true, "11111", "11111", colour: 1) with { Pedigree = 1, SlotKey = uint.MaxValue }, 1, 0);
+Check(PlanGoal(levelOnly, [proof, ready], starter, retire:false).Step is { Kind: BreedingStepKind.Race, Number: 50 },
+    "level-only ignores breeding, receipts and pedigree");
+Check(PlanGoal(levelOnly, [parent, permit], starter with { Rank = 50 }) is { Reason: Reason.Finished, Step: null },
+    "level-only keeps a low-pedigree adult at 50");
+Check(PlanGoal(levelOnly, [proof, ready]).Step == null, "level-only never acquires a new bird");
+Check(PlanGoal(pedigreeGoal, []).Step == null && PlanGoal(pedigreeGoal, [permit]).Step == null,
+    "no shopping without a starter or retired bird");
+Check(PlanGoal(pedigreeGoal, [permit], starter, retire:false).Step == null, "protect unapproved current bird");
+Check(PlanGoal(pedigreeGoal, [], starter with { Rank = 40 }, buys:0).Step == null, "no retirement without a mate");
+Check(PlanGoal(pedigreeGoal, [], starter with { Rank = 40 }, covers:0).Step == null, "no unused purchase after cover limit");
+Check(PlanGoal(pedigreeGoal, [parent, permit, proof, proof]).Step == null, "conflicting receipts block automation");
+var offColour = Bird(false, "44444", "44444", FormKind.Permission, 2);
+Check(PlanGoal(pedigreeGoal, [parent, offColour, permit]).Step?.Partner == permit, "prefer guaranteed colour");
+Check(PlanGoal(colour, [parent, offColour, permit]).Step?.Partner == offColour, "strict goal maximizes joint odds");
+var ordinary = Bird(false, "11111", "11111", FormKind.Fledgling, 1);
+Check(PlanGoal(pedigreeGoal, [parent, permit, ordinary]).Step?.Selected == ordinary,
+    "register an existing target instead of consuming a fresh pair");
+Check(PlanGoal(pedigreeGoal, [ordinary, ready]).Step?.Selected == ready, "break ties by registration quality");
+
+var g8 = parent with { Pedigree = 8 };
+var bothFull = offColour with { Kind = FormKind.Retired, Pedigree = 8, Colour = 1 };
+Check(PlanGoal(colour, [g8, bothFull, ordinary]).Step is { Kind: BreedingStepKind.Cover },
+    "zero-chance G9 youngster cannot displace a guaranteed perfect G8 pairing");
+var doubleRetired = Evaluate(g8, bothFull, colour)!.Cover();
+var withPermit = Evaluate(parent, permit, colour)!.Cover();
+var retireStep = new BreedingStep(BreedingStepKind.Retire);
+Check(SlotsNeeded(doubleRetired, null, false) == 2 && SlotsNeeded(retireStep, doubleRetired, true) == 3,
+    "leave room to collect after covering with two retired parents");
+Check(SlotsNeeded(withPermit, null, false) == 1 && SlotsNeeded(retireStep, withPermit, true) == 2,
+    "a one-use permission frees a slot");
+Check(SlotsNeeded(new(BreedingStepKind.BuyPermission), null, true) == 3 &&
+      SlotsNeeded(retireStep, new(BreedingStepKind.Register), true) == 1, "reserve space before buying or retiring");
+var lowGenes = ordinary with { Kind = FormKind.Retired, Capacity = 10 };
+var weakPair = new[] { lowGenes, lowGenes with { Female = true, SlotKey = 81 }, offColour with { Pedigree = 1, Colour = 1 } };
+Check(PlanGoal(colour, weakPair).Step?.Kind == BreedingStepKind.BuyPermission &&
+    PlanGoal(colour, weakPair, buys:0).Reason == Reason.NoGenes,
+    "do not spend gil repeatedly on a zero-chance pair when unrelated permits hold missing genes");
+
+// The highest-odds pair can be last among hundreds of copies that share item IDs.
+var topParent = parent with { SlotKey = 128 };
+var topMate = offColour with { SlotKey = 129, Colour = 1 };
+BreedingForm[] crowdedBag = [
+    .. Enumerable.Range(0, 16).Select(_ => Bird(true, "11111", "11111", colour: 1)), topParent,
+    .. Enumerable.Range(0, 30).Select(_ => Bird(false, "11111", "11111", FormKind.Permission, 1)), topMate
+];
+var crowdedBoard = Assess(crowdedBag, pedigreeGoal);
+Check(crowdedBoard.Pairs.Count == 527 && crowdedBoard.Pairs[0].Father == topMate && crowdedBoard.Pairs[0].Mother == topParent,
+    "rank every legal pair by goal then full-star chance");
+Check(PlanGoal(pedigreeGoal, crowdedBag).Step is { Kind: BreedingStepKind.Cover } chosen &&
+    chosen.Selected == topParent && chosen.Partner == topMate, "execute the highest-ranked pair using exact slots");
+
+// Simulate all eight promotions. Keep the old certificates so a repeat of a lower
+// grade competes with purchasing a mate for the newest adult. No 4-star genes exist.
+void RaiseToNine()
+{
+    var bag = new List<BreedingForm>();
+    Adult? active = starter with { Stock = starter.Stock with { Colour = 2, ItemId = 0 } };
+    int covers = 8, buys = 8;
+    Decision NextAction() => PlanGoal(pedigreeGoal, [.. bag], active, covers, buys);
+    for (var grade = 1; grade < 9; grade++)
+    {
+        var current = active!.Stock;
+        var bought = Bird(!current.Female, "11111", "11111", FormKind.Permission, 1, 1);
+        for (var i = 0; i < 2; i++)
+        {
+            var action = NextAction().Step;
+            if (action is { Kind: BreedingStepKind.Race, Number: 40 } && active.Rank < 40)
+                active = active with { Rank = 40 };
+            else
+            {
+                Check(action is { Kind: BreedingStepKind.BuyPermission, Number: 9 } && action.Female == bought.Female,
+                    $"G{grade} buy an opposite-sex mate to progress");
+                bag.Add(bought);
+                buys--;
+            }
+        }
+        var retire = NextAction();
+        Check(active.Rank == 40 && retire.Step?.Kind == BreedingStepKind.Retire &&
+            retire.AfterRetirement?.Partner == bought, $"G{grade} reserve next generation before retirement");
+        var certificate = current with { SlotKey = key++, ItemId = parent.ItemId, Capacity = 10 };
+        active = null;
+        bag.Add(certificate);
+        var cover = NextAction().Step;
+        Check(cover?.Kind == BreedingStepKind.Cover && cover.Selected == certificate &&
+            cover.Partner == bought && cover.Number == grade + 1, $"G{grade} rescan and advance one grade");
+        covers--;
+        bag.Remove(bought);
+        bag.Remove(certificate);
+        bag.Add(certificate with { Capacity = 9 });
+        bag.Add(proof);
+        Check(NextAction().Step?.Kind == BreedingStepKind.Wait, $"G{grade} wait for hatching");
+        bag[^1] = proof with { ReadyAt = now };
+        Check(NextAction().Step?.Kind == BreedingStepKind.Collect, $"G{grade} collect when ready");
+        var foal = Bird(!current.Female, "11111", "11111", FormKind.Fledgling, 1, 0) with { Pedigree = grade + 1 };
+        bag[^1] = foal;
+        Check(NextAction().Step is { Kind: BreedingStepKind.Register } register && register.Selected == foal,
+            $"G{grade} register improved foal instead of repeating an old pairing");
+        bag.Remove(foal);
+        active = new Adult(foal with { ItemId = 0, Kind = FormKind.Retired, Capacity = 10, SlotKey = uint.MaxValue }, 1, 0);
+    }
+    Check(buys == 0 && covers == 0 && NextAction().Step is { Kind: BreedingStepKind.Race, Number: 50 },
+        "registered G9 in target colour keeps racing despite zero remaining budget");
+    active = active! with { Rank = 50 };
+    Check(NextAction() is { Reason: Reason.Finished, Step: null }, "keep G9 in target colour at 50");
+}
+RaiseToNine();
+
+// Local RacingChocoboGrade and SpecialShop fixtures, independent of the game client.
+void CheckCosts()
+{
+    var shopping = PlanGoal(pedigreeGoal, [], starter).Step;
+    Check(GoalEstimate.PromotionReference(shopping, 8, 8, 2950, 3480) == (23600, 27840),
+        "G1 to G9 reference with one usable permit for each of eight promotions");
+    Check(GoalEstimate.PromotionReference(shopping, 7, 8, 2950, 3480) == null &&
+        GoalEstimate.PromotionReference(shopping, 8, 7, 2950, 3480) == null,
+        "hide a promotion reference beyond either limit");
+    int[] fees = [0, 440, 670, 900, 1080, 1360, 1760, 2200, 2800, 3480];
+    void Expect(Decision decision, Goal target, int gil, int mgp, string label,
+        int covers = 8, int buys = 8, bool? partial = null, bool free = false)
+    {
+        var cost = GoalEstimate.Calculate(decision, target, covers, buys, 2950, grade => fees[grade]);
+        Check(cost.Gil == gil && cost.Mgp == mgp && cost.MaxGil == (free ? 0 : 3480 * covers) &&
+            cost.MaxMgp == (free ? 0 : 2950 * buys) && (partial == null || cost.Partial == partial),
+            $"{label}: {cost}");
+    }
+
+    Expect(PlanGoal(levelOnly, [], starter), levelOnly, 0, 0, "level only", free:true);
+    Expect(PlanGoal(goal, [], champion), goal, 0, 0, "winning bird training to 50", free:true);
+    Expect(PlanGoal(goal, [], champion with { Rank = 50 }), goal, 0, 0, "finished", free:true);
+    Expect(PlanGoal(pedigreeGoal, [proof]), pedigreeGoal, 0, 0, "already paid for pending foal", partial:true);
+    Expect(PlanGoal(goal, [first]), goal, 0, 0, "registration roll unknown", partial:true);
+    Expect(PlanGoal(pedigreeGoal, [parent]), pedigreeGoal, 0, 2950, "buy one then rescan", partial:true);
+    Expect(PlanGoal(pedigreeGoal, [parent, offColour]), pedigreeGoal, 3480, 0, "one-use permit limits retries");
+
+    // At 50% per cover, expected attempts over three uses are 1 + 1/2 + 1/4.
+    var half = PlanGoal(pedigreeGoal, [parent, offColour with { Kind = FormKind.Retired, Capacity = 3 }]);
+    Expect(half, pedigreeGoal, 6090, 0, "limited by parent capacity");
+    Expect(half, pedigreeGoal, 5220, 0, "limited by run budget", covers:2);
+
+    // G3 x G6 gives G4. Charge G6 for this pair, then five G9 purchases and covers.
+    var early = PlanGoal(pedigreeGoal, [parent with { Pedigree = 3 },
+        permit with { Pedigree = 6 }]);
+    Expect(early, pedigreeGoal, 19160, 14750, "five later promotions");
+    Expect(early, pedigreeGoal, 8720, 5900, "reserve current cover first", covers:3);
+    Expect(early, pedigreeGoal, 5240, 2950, "cap paired future costs by purchases", buys:1);
+}
+CheckCosts();
 #if DEBUG
 Check(ChocoboBreedingPlan.SelfCheck(), "legacy breeding checks");
 #endif

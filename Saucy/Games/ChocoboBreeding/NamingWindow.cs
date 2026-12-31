@@ -25,6 +25,7 @@ internal static unsafe class NamingWindow
     private const long GiveUpAfterMs = 30000;
 
     private static (string First, string Second) name;
+    private static bool submitted;
     private static long startedAt;
     private static int pickedSlot;
     private static bool hasGivenUp;
@@ -45,16 +46,20 @@ internal static unsafe class NamingWindow
     public static void Reset()
     {
         name = (string.Empty, string.Empty);
+        submitted = false;
         startedAt = 0;
         hasGivenUp = false;
     }
 
     public static bool IsAskingAbout(string question) =>
-        name.First.Length > 0 &&
+        submitted &&
         question.Contains(name.First, StringComparison.Ordinal) && question.Contains(name.Second, StringComparison.Ordinal);
 
     public static bool Handle()
     {
+        // The naming window can close a few frames before the confirmation appears.
+        // Keep the submitted name and do not select a second registration in that gap.
+        if (submitted) return true;
         if (!TryGetAddonByName<AtkUnitBase>("ChocoboBreedNaming", out var window) || !IsAddonReady(window))
         {
             Reset();
@@ -76,6 +81,7 @@ internal static unsafe class NamingWindow
         if (!PickChosenName(window, isOneWord))
         {
             Callback.Fire(window, true, name.First.Length > 0 ? 0 : 2);
+            submitted = name.First.Length > 0;
         }
 
         return true;

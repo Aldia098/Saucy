@@ -9,12 +9,12 @@ namespace Saucy.ChocoboBreeding;
 internal static class GoalPlanner
 {
     internal const int Perfect = 31;
-    internal readonly record struct Goal(byte Colour, byte Ability = 58);
+    internal readonly record struct Goal(byte Colour, byte Ability = 58, bool RequirePerfect = true, bool LevelOnly = false);
     internal sealed record Adult(BreedingForm Stock, int Rank, int ActualMask);
     internal sealed record Pair(BreedingForm Father, BreedingForm Mother, int Grade, int Uses,
-        double Carry, double Registered, double Colour, double Ability, double Quality, int Missing)
+        double Carry, double Registered, double Colour, double Ability, double Quality, int Missing, bool RequirePerfect)
     {
-        public double Success => Grade == 9 ? Registered * Colour : 0;
+        public double Success => Grade == 9 ? (RequirePerfect ? Registered : 1) * Colour : 0;
         public double Any(int budget) => 1 - Math.Pow(1 - Success, Math.Min(Uses, Math.Max(0, budget)));
         public BreedingStep Cover()
         {
@@ -24,7 +24,7 @@ internal static class GoalPlanner
     }
     internal sealed record Young(BreedingForm Form, double Registered, double Success, Pair? Future);
     internal sealed record Board(List<Pair> Pairs, List<Young> Youngsters, int Missing, bool HasColour);
-    internal enum Reason { Ready, Finished, NoColour, NoMate, NoGenes, Budget, Protected, Unknown, Growing, Improve, TryRoll, Pending, NeedStock }
+    internal enum Reason { Ready, Finished, NoColour, NoMate, NoGenes, Budget, Protected, Unknown, Growing, Improve, TryRoll, Pending, NeedStock, NoRacer, Level }
     internal sealed record Decision(Reason Reason, BreedingStep? Step = null, BreedingStep? AfterRetirement = null);
 
     // The active bird has a virtual slot until the trainer returns its certificate. Recheck
@@ -39,6 +39,17 @@ internal static class GoalPlanner
             _ => false
         };
     }
+
+    // Two retired certificates can both remain after covering. Leave room for
+    // the receipt and the fledgling. A one-use permission frees its own slot.
+    public static int SlotsNeeded(BreedingStep step, BreedingStep? follow, bool hasRacer) => step.Kind switch
+    {
+        BreedingStepKind.Retire when follow is { Kind: BreedingStepKind.Cover } => 1 + SlotsNeeded(follow, null, false),
+        BreedingStepKind.BuyPermission => hasRacer ? 3 : 2,
+        BreedingStepKind.Cover when step.Partner?.Kind == FormKind.Retired => 2,
+        BreedingStepKind.Retire or BreedingStepKind.Cover or BreedingStepKind.Collect => 1,
+        _ => 0
+    };
 
     public static bool Valid(BreedingForm f) =>
         f.Pedigree is >= 1 and <= 9 && f.SireStars is { Length: 5 } && f.DamStars is { Length: 5 } &&
@@ -97,12 +108,13 @@ internal static class GoalPlanner
             if (present == 0) missing |= 1 << i;
         }
         return new(father, mother, grade, n, carry, registered, Match(a.Colour, b.Colour, goal.Colour),
-            Match(a.Ability, b.Ability, goal.Ability), quality, missing);
+            Match(a.Ability, b.Ability, goal.Ability), quality, missing, goal.RequirePerfect);
     }
 
     private static IOrderedEnumerable<Pair> Rank(IEnumerable<Pair> pairs) =>
         pairs.OrderByDescending(p => p.Success).ThenByDescending(p => p.Colour > 0)
-            .ThenByDescending(p => p.Grade).ThenByDescending(p => p.Carry * p.Colour)
+            .ThenByDescending(p => p.Grade).ThenByDescending(p => p.Colour)
+            .ThenByDescending(p => p.Registered).ThenByDescending(p => p.Carry)
             .ThenByDescending(p => p.Quality).ThenByDescending(p => p.Ability)
             .ThenByDescending(p => p.Uses).ThenBy(p => p.Father.SlotKey).ThenBy(p => p.Mother.SlotKey);
 
@@ -127,7 +139,7 @@ internal static class GoalPlanner
                 var chance = Registration(f);
                 var adult = f with { Kind = FormKind.Retired, Capacity = 10 };
                 var potential = BestMate(adult, parents, goal);
-                youngsters.Add(new(f, chance, f.Pedigree == 9 && (goal.Colour == 0 || f.Colour == goal.Colour) ? chance : 0, potential));
+                youngsters.Add(new(f, chance, f.Pedigree == 9 && (goal.Colour == 0 || f.Colour == goal.Colour) ? (goal.RequirePerfect ? chance : 1) : 0, potential));
             }
             else if (!f.Female)
             {
@@ -136,63 +148,81 @@ internal static class GoalPlanner
             }
         }
         return new(Rank(pairs).ToList(), youngsters.OrderByDescending(y => y.Success)
+            .ThenByDescending(y => y.Success > 0 ? y.Registered : 0)
             .ThenByDescending(y => y.Future?.Success ?? 0).ThenByDescending(y => y.Future?.Colour > 0)
             .ThenByDescending(y => y.Future?.Grade ?? 0).ThenByDescending(y => y.Future?.Quality ?? 0)
             .ThenByDescending(y => y.Registered).ThenBy(y => y.Form.SlotKey).ToList(), Perfect ^ genePool, colour);
     }
 
-    public static bool Achieved(Adult own, Goal goal) => own.Stock.Pedigree == 9 &&
-        own.ActualMask == Perfect && (goal.Colour == 0 || own.Stock.Colour == goal.Colour);
+    public static bool Achieved(Adult own, Goal goal) => goal.LevelOnly || own.Stock.Pedigree == 9 &&
+        (!goal.RequirePerfect || own.ActualMask == Perfect) && (goal.Colour == 0 || own.Stock.Colour == goal.Colour);
 
     public static Decision Next(Adult? own, IReadOnlyList<BreedingForm> forms, Board board, Goal goal, DateTime now,
         int coversLeft, int purchasesLeft, bool allowRetire)
     {
-        if (own != null && Achieved(own, goal)) return new(Reason.Finished);
-        if (own != null && (!Valid(own.Stock) || own.ActualMask < 0 || goal.Colour != 0 && own.Stock.Colour == 0))
+        if (goal.LevelOnly && own == null) return new(Reason.NoRacer);
+        if (own != null && Achieved(own, goal))
+            return own.Rank >= ChocoboBreedingPlan.MaxRank
+                ? new(Reason.Finished)
+                : new(Reason.Level, new(BreedingStepKind.Race, Number: ChocoboBreedingPlan.MaxRank));
+        if (own != null && (!Valid(own.Stock) || own.ActualMask < 0 || !Known(own.Stock, goal)))
             return new(Reason.Unknown);
+
         var proofs = forms.Where(f => f.Kind == FormKind.Proof).ToArray();
         if (proofs.Length > 1) return new(Reason.Unknown);
         if (proofs.Length == 1)
         {
             var proof = proofs[0];
             if (proof.ReadyAt == default || proof.ReadyAt > now.AddHours(1)) return new(Reason.Unknown);
-            if (proof.ReadyAt <= now) return new(Reason.Pending, new(BreedingStepKind.Collect, proof.ItemId, Selected: proof));
-            if (own == null || own.Rank >= 40)
-                return new(Reason.Pending, new(BreedingStepKind.Wait, proof.ItemId, At: proof.ReadyAt));
+            return new(Reason.Pending, proof.ReadyAt <= now
+                ? new(BreedingStepKind.Collect, proof.ItemId, Selected: proof)
+                : new(BreedingStepKind.Wait, proof.ItemId, At: proof.ReadyAt));
+        }
+
+        if (own != null)
+        {
+            if (!allowRetire) return new(Reason.Protected);
+            // The preview and the retirement guard must agree on the exact next pair.
+            var withAdult = forms.Append(own.Stock).ToArray();
+            var follow = Next(null, withAdult, Assess(withAdult, goal), goal, now, coversLeft, purchasesLeft, false);
+            if (follow.Step == null || follow.Step.Kind == BreedingStepKind.BuyPermission) return follow;
+            if (own.Rank < ChocoboBreedingPlan.RetireRank)
+                return new(Reason.Growing, new(BreedingStepKind.Race, Number: ChocoboBreedingPlan.RetireRank), follow.Step);
+            return new(Reason.Growing, new(BreedingStepKind.Retire, Selected: own.Stock), follow.Step);
         }
 
         var best = board.Pairs.FirstOrDefault();
         var young = board.Youngsters.FirstOrDefault();
-        if (own != null)
-        {
-            // Do not retire a bird merely because it reached 40. First prove a follow-up action exists.
-            if (!allowRetire) return new(Reason.Protected);
-            var withAdult = forms.Append(own.Stock).ToArray();
-            var after = Assess(withAdult, goal);
-            var follow = Next(null, withAdult, after, goal, now, coversLeft, purchasesLeft, false);
-            // Acquire missing stock before retiring the player's bird. An unlucky shopping run
-            // must not turn into an irreversible retirement with no usable mate.
-            if (follow.Step == null || follow.Step.Kind == BreedingStepKind.BuyPermission) return follow;
-            if (own.Rank < 40) return new(Reason.Growing, new(BreedingStepKind.Race, Number: 40));
-            return new(Reason.Growing, new(BreedingStepKind.Retire, Selected: own.Stock), follow.Step);
-        }
-
         if (young != null && young.Success > 0 && (coversLeft <= 0 || young.Success >= (best?.Success ?? 0)))
             return Register(young, Reason.TryRoll);
         if (coversLeft <= 0) return new(Reason.Budget);
-        var stock = forms.Where(CanBreed).Where(f => f.Kind == FormKind.Retired && Known(f, goal))
-            .OrderByDescending(f => f.Colour == goal.Colour).ThenByDescending(f => f.Pedigree).ThenByDescending(Registration).FirstOrDefault();
+
+        bool Target(BreedingForm f) => goal.Colour == 0 || f.Colour == goal.Colour;
+        var stock = forms.Where(f => f.Kind == FormKind.Retired && CanBreed(f) && Known(f, goal))
+            .OrderByDescending(Target).ThenByDescending(f => f.Pedigree).ThenByDescending(Registration).FirstOrDefault();
         var unknown = forms.Any(f => (CanBreed(f) || f.Kind == FormKind.Fledgling) && !Known(f, goal));
-        if (!board.HasColour || board.Missing != 0)
+
+        Decision Replenish(Reason fallback)
         {
             if (unknown) return new(Reason.Unknown);
-            if (purchasesLeft > 0 && stock == null && young != null) return Register(young, Reason.Improve);
-            if (purchasesLeft > 0 && stock != null)
-                return new(Reason.NeedStock, new(BreedingStepKind.BuyPermission, stock.ItemId, Number: 9, Female: !stock.Female));
-            return new(!board.HasColour ? Reason.NoColour : Reason.NoGenes);
+            if (stock == null) return new(Reason.NoMate);
+            if (purchasesLeft <= 0) return new(fallback);
+            return new(Reason.NeedStock, new(BreedingStepKind.BuyPermission, stock.ItemId, Number: 9, Female: !stock.Female, Selected: stock));
         }
 
-        // A known foal can enable a much stronger next generation even when its own roll cannot win.
+        // A new colour or a higher pedigree can be the only way forward even if
+        // its future mate still needs to be bought. Never repeatedly breed G1 x G2 for G2.
+        var upgrade = board.Youngsters.Where(y => Target(y.Form))
+            .OrderByDescending(y => y.Form.Pedigree).ThenByDescending(y => y.Future?.Success ?? 0)
+            .ThenByDescending(y => y.Registered).FirstOrDefault();
+        if (upgrade != null && !(best?.Success > 0) && (stock == null || !Target(stock) || upgrade.Form.Pedigree > stock.Pedigree) &&
+            (best == null || best.Colour == 0 || upgrade.Form.Pedigree >= best.Grade) &&
+            (purchasesLeft > 0 || upgrade.Future is { Colour: > 0 } mate && mate.Grade > upgrade.Form.Pedigree))
+            return Register(upgrade, Reason.Improve);
+        if (stock == null && young != null && purchasesLeft > 0)
+            return Register(young, Reason.Improve);
+        if (!board.HasColour) return Replenish(Reason.NoColour);
+
         var future = board.Youngsters.Where(y => y.Future?.Colour > 0)
             .OrderByDescending(y => y.Future!.Success).ThenByDescending(y => y.Future!.Grade)
             .ThenByDescending(y => y.Future!.Quality).FirstOrDefault();
@@ -201,15 +231,14 @@ internal static class GoalPlanner
             (next.Grade > best.Grade || next.Grade == best.Grade && next.Quality > best.Quality + 0.15)))
             return Register(future, Reason.Improve);
 
-        if (best != null && best.Colour > 0)
-            return new(Reason.Ready, best.Cover());
-        if (young != null && young.Success > 0) return Register(young, Reason.TryRoll);
-        if (unknown) return new(Reason.Unknown);
-        if (young != null && (stock == null || young.Form.Colour == goal.Colour) && purchasesLeft > 0)
-            return Register(young, Reason.Improve);
-        if (stock != null && purchasesLeft > 0)
-            return new(Reason.NeedStock, new(BreedingStepKind.BuyPermission, stock.ItemId, Number: 9, Female: !stock.Female));
-        return new(Reason.NoMate);
+        if (best == null || best.Colour == 0) return Replenish(Reason.NoMate);
+        if (stock != null && Target(stock) && best.Grade < Math.Min(9, stock.Pedigree + 1))
+            return Replenish(Reason.NoMate);
+        // An unrelated low-grade permit can carry the missing stars but cannot
+        // make a repeatedly selected G9 pairing produce the required phenotype.
+        if (goal.RequirePerfect && best.Grade == 9 && best.Success <= 0)
+            return Replenish(Reason.NoGenes);
+        return new(Reason.Ready, best.Cover());
     }
 
     private static Decision Register(Young young, Reason why) =>
