@@ -84,6 +84,15 @@ public unsafe partial class PluginUI
         var goal = Configured(levelOnly);
         var keepRacer = !pedigreeRun && KeepsRacer(goal, own);
         if (!keepRacer || own != null) DrawTrainingOptions(keepRacer ? own : null, pedigreeRun);
+        if (!keepRacer)
+        {
+            var gates = RaceCfg.GatesWhileWaiting;
+            if (Widgets.CheckRow(GamesStrings.GatesWhileWaiting, ref gates, GamesStrings.GatesWhileWaitingHelp))
+            {
+                RaceCfg.GatesWhileWaiting = gates;
+                C.Save();
+            }
+        }
         if (pedigreeRun)
         {
             DrawPedigreePlan();
@@ -232,7 +241,7 @@ public unsafe partial class PluginUI
                     RaceChocobo.GetForms(), GoalRun.Active ? Target : new(0));
             if (GoalRun.Active)
             {
-                if (Current is { Step.Kind: not BreedingStepKind.Race } current)
+                if (Current is { Step.Kind: not (BreedingStepKind.Race or BreedingStepKind.Wait) } current)
                     DrawGoalCost(current, Target, CoversLeft, PurchasesLeft, running: true);
                 ImGui.TextWrapped($"{Text("Spent")}   {Money(SpentMgp, SpentGil)}");
                 ImGui.TextWrapped(Loc.Format(Text("Remaining"), CoversLeft, PurchasesLeft));

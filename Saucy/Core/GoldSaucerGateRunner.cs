@@ -58,6 +58,17 @@ internal static unsafe partial class GoldSaucerGateRunner
 
     public static bool IsRunning { get; private set; }
 
+    internal static FledglingWait? BreedingWait { get; private set; }
+
+    internal static bool StartWhileWaiting(FledglingWait wait)
+    {
+        var started = !IsRunning && Start();
+        Svc.Log.Information($"[ChocoboBreeding] Fledgling ready={wait.Step.At:HH:mm:ss} gateRunner={started}");
+        if (!started) return false;
+        BreedingWait = wait;
+        return true;
+    }
+
     public static bool IsInDutyActivity => IsRunning && current?.Game switch
     {
         BetweenGatesActivity.ChocoboRacing or BetweenGatesActivity.ChocoboBreeding => ChocoboRacingSession.IsActive,
@@ -71,7 +82,11 @@ internal static unsafe partial class GoldSaucerGateRunner
 
     public static bool IsInTournament => IsRunning && phase == Phase.Tournament;
 
-    public static bool StopAfterCurrent { get; set; }
+    public static bool StopAfterCurrent
+    {
+        get => field || BreedingWait?.Ready(DateTime.Now) == true;
+        set;
+    }
 
     public static bool IsAtGate => IsRunning && phase is (Phase.Travel or Phase.Joining or Phase.Playing or Phase.Tournament);
 
@@ -161,6 +176,9 @@ internal static unsafe partial class GoldSaucerGateRunner
         }
 
         IsRunning = false;
+        if (BreedingWait != null)
+            Svc.Log.Information($"[ChocoboBreeding] GATE runner ended, fledgling ready={BreedingWait.Ready(DateTime.Now)}");
+        BreedingWait = null;
         StopRoute();
         TriadOpenTournament.End();
         RetainerBellTrip.Stop();
@@ -181,6 +199,12 @@ internal static unsafe partial class GoldSaucerGateRunner
     {
         if (!IsRunning)
         {
+            return;
+        }
+
+        if (BreedingWait != null && (!Svc.ClientState.IsLoggedIn || Svc.PlayerState.ContentId != characterId))
+        {
+            Stop();
             return;
         }
 
@@ -211,6 +235,15 @@ internal static unsafe partial class GoldSaucerGateRunner
         if (TriadOpenTournament.IsInside && phase != Phase.Tournament)
         {
             AdoptTournament();
+        }
+
+        // A duty or GATE already in progress finishes normally. Do not travel to a
+        // new one, queue another game, or teleport back to the Saucer once the foal is ready.
+        if (BreedingWait?.Ready(DateTime.Now) == true &&
+            phase is Phase.Waiting or Phase.Preparing or Phase.Travel or Phase.Resume)
+        {
+            if (TryEndActivity()) Stop();
+            return;
         }
 
         if (Svc.Condition[ConditionFlag.WaitingForDutyFinder] && phase is not (Phase.Joining or Phase.Playing or Phase.Tournament) ||
@@ -560,7 +593,11 @@ internal static unsafe partial class GoldSaucerGateRunner
     private static long SecondsToNextSlot() =>
         GoldSaucerGateTimeline.SlotSeconds - (GoldSaucerGateTimeline.Now % GoldSaucerGateTimeline.SlotSeconds);
 
-    private static long SecondsToNextEvent() => Math.Min(FindNextGate().Seconds, SecondsToTournament());
+    private static long SecondsToNextEvent()
+    {
+        var seconds = Math.Min(FindNextGate().Seconds, SecondsToTournament());
+        return BreedingWait?.SecondsAvailable(seconds, DateTime.Now) ?? seconds;
+    }
 
     private static (Module.GateType Type, long Seconds) FindNextGate()
     {

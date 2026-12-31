@@ -123,7 +123,7 @@ internal static class BetweenGatesList
     private static bool IsWaitingForFledgling(BetweenGatesEntry entry) =>
         entry.Game == BetweenGatesActivity.ChocoboBreeding && BreedingRun.IsStepKnown && BreedingRun.UpcomingStep?.Kind == BreedingStepKind.Wait;
 
-    // Automatic breeding stops itself when it sees one of these two games switched on.
+    // A waiting parent yields to its own runner, but may never start another breeding run.
     private static bool IsBlockedByBreeding(BetweenGatesEntry entry)
     {
         if (!BreedingRun.IsRunning || BreedingRun.IsOwnedByGateRunner)
@@ -136,7 +136,8 @@ internal static class BetweenGatesList
             return true;
         }
 
-        if (entry.Game is not (BetweenGatesActivity.FinerMiner or BetweenGatesActivity.TripleTriad))
+        if (GoldSaucerGateRunner.BreedingWait != null ||
+            entry.Game is not (BetweenGatesActivity.FinerMiner or BetweenGatesActivity.TripleTriad))
         {
             return false;
         }

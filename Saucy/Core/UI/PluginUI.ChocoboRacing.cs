@@ -59,7 +59,9 @@ public unsafe partial class PluginUI
             if (bird != null)
             {
                 var rating = RaceChocoboManager.Instance()->GetRating();
-                ImGui.TextWrapped($"{ColourLabel(bird.Stock.Colour)}   G{bird.Stock.Pedigree}   Lv.{bird.Rank}   ·   {RaceText("Rating")} {rating}");
+                var group = RaceClassName(rating, out var live);
+                var division = group == null ? "" : $"{RaceText(live ? "ThisRace" : "NormalGroup")} {group}   ·   ";
+                ImGui.TextWrapped($"{ColourLabel(bird.Stock.Colour)}   G{bird.Stock.Pedigree}   Lv.{bird.Rank}   ·   {division}{RaceText("Rating")} {rating}");
             }
 
             if (running) DrawRaceProgress(raising, gates);

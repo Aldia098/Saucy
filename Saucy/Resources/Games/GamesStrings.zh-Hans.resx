@@ -834,7 +834,19 @@
     <value>幼鸟成长期间参加机遇任务</value>
   </data>
   <data name="GatesWhileWaitingHelp" xml:space="preserve">
-    <value>关闭时，Saucy会在赛鸟陆行鸟调教师处等待，直到幼鸟准备好。</value>
+    <value>按机遇任务巡回设置参加活动，空档玩已配置的小游戏。雏鸟可领取时，结束当前活动后自动去领鸟。关闭后只等雏鸟。</value>
+  </data>
+  <data name="GoalGateWait" xml:space="preserve">
+    <value>雏鸟还需 {0} 分钟（{1} 可领取）   ·   {2}</value>
+  </data>
+  <data name="GoalGateFinish" xml:space="preserve">
+    <value>雏鸟已可领取，等当前活动结束后去领鸟。</value>
+  </data>
+  <data name="GoalGateStopped" xml:space="preserve">
+    <value>巡回已停止，继续等雏鸟</value>
+  </data>
+  <data name="GoalGateUnavailable" xml:space="preserve">
+    <value>巡回未启动，请检查机遇任务设置。到点仍会去领鸟。</value>
   </data>
   <data name="DiscardLeftoverPermissions" xml:space="preserve">
     <value>丢弃剩余的配种许可证</value>
@@ -1392,7 +1404,13 @@
     <value>本次比赛</value>
   </data>
   <data name="RacePanelRating" xml:space="preserve">
-    <value>羽力级</value>
+    <value>评分</value>
+  </data>
+  <data name="RacePanelThisRace" xml:space="preserve">
+    <value>本场</value>
+  </data>
+  <data name="RacePanelNormalGroup" xml:space="preserve">
+    <value>常规分组</value>
   </data>
   <data name="RacePanelPractice" xml:space="preserve">
     <value>练习赛 · 无报酬</value>

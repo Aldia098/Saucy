@@ -78,23 +78,34 @@ internal static unsafe class ChocoboRaceCourse
         lastPosition = position;
     }
 
-    private static RaceDivision ReadDivision(uint id)
+    // The panel can open before the driver identifies the track, or with driving disabled.
+    // Only reuse the cached division for this event. Between races show the normal rating group.
+    internal static RaceDivision DisplayDivision(int rating)
+    {
+        var id = ChocoboRacingSession.IsInRace && ChocoboRaceReader.TryGetDirector(out var director)
+            ? director->ChocoboRaceId : 0;
+        return id != 0 && division.RaceId == id ? division : ReadDivision(id, rating);
+    }
+
+    private static RaceDivision ReadDivision(uint id, int? rating = null)
     {
         try
         {
             // The actual event takes precedence over the bird's rating, including
             // unrestricted races and challenges that have no normal rating range.
             var ranks = Svc.Data.GetExcelSheet<ChocoboRaceRank>();
-            var rankId = Svc.Data.GetExcelSheet<ChocoboRace>().GetRowOrDefault(id)?.ChocoboRaceRank.RowId ?? 0;
+            var rankId = id == 0 ? 0 : Svc.Data.GetExcelSheet<ChocoboRace>().GetRowOrDefault(id)?.ChocoboRaceRank.RowId ?? 0;
             if (rankId != 0 && ranks.GetRowOrDefault(rankId) is { } rank)
                 return new(id, rankId, rank.RatingMin, rank.RatingMax);
 
-            var manager = RaceChocoboManager.Instance();
-            if (manager != null && manager->State == RaceChocoboManager.RaceChocoboState.Loaded)
+            if (!rating.HasValue)
             {
-                return RaceDivision.FromRating(manager->GetRating(), ranks.Where(row => row.Name.RowId != 0)
-                    .Select(row => new RaceDivision(0, row.RowId, row.RatingMin, row.RatingMax)));
+                var manager = RaceChocoboManager.Instance();
+                if (manager == null || manager->State != RaceChocoboManager.RaceChocoboState.Loaded) return default;
+                rating = manager->GetRating();
             }
+            return RaceDivision.FromRating(rating.Value, ranks.Where(row => row.Name.RowId != 0)
+                .Select(row => new RaceDivision(0, row.RowId, row.RatingMin, row.RatingMax)));
         }
         catch (Exception ex)
         {

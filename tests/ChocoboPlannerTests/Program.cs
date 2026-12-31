@@ -113,6 +113,38 @@ var proof = new BreedingForm(9, FormKind.Proof,false,0,0,ReadyAt:now.AddMinutes(
 Check(Decide([proof,good,acorn]).Step?.Kind == BreedingStepKind.Wait, "wait for covering");
 Check(Decide([proof with { ReadyAt = now }],covers:0).Step?.Kind == BreedingStepKind.Collect, "collect last receipt");
 Check(Decide([proof,proof]).Reason == Reason.Unknown, "ambiguous receipt");
+{
+    var readyTime = proof.ReadyAt;
+    var next = Decide([proof, good, acorn], covers:0).Step!;
+    var wait = new FledglingWait(next);
+    var starts = 0;
+    bool Start(FledglingWait owner) { starts++; return owner == wait; }
+    wait.TryStart(false, now, Start);
+    Check(wait.Started == null && starts == 0, "disabled GATEs leave the receipt alone");
+    wait.TryStart(true, now.AddMinutes(19), Start);
+    Check(wait.Started == true && starts == 1, "a partially elapsed wait starts the configured runner once");
+    for (int i = 1; i < 660; i++) wait.TryStart(true, now.AddMinutes(19).AddSeconds(i), Start);
+    Check(starts == 1, "polling and manual stops never restart this circuit");
+    Check(wait.SecondsAvailable(90, now) == 90 && wait.SecondsAvailable(long.MaxValue, now.AddMinutes(28)) == 120,
+        "the next GATE or the receipt, whichever comes first, limits between-event games");
+    Check(!wait.Ready(readyTime.AddTicks(-1)) && wait.Ready(readyTime) && wait.SecondsAvailable(90, readyTime) == 0,
+        "no fresh game at the exact pickup time");
+    Check(wait.Matches(next,[proof with { SlotKey = 24 },good]), "sorting bags preserves the same receipt");
+    var collect = Next(null,[proof],Assess([proof],goal),goal,readyTime,0,0,false).Step!;
+    Check(collect.Kind == BreedingStepKind.Collect && wait.Matches(collect,[proof]), "last cover returns to collect without new spending");
+    Check(!wait.Matches(collect,[]) && !wait.Matches(collect,[proof,proof]) &&
+        !wait.Matches(collect,[proof with {ReadyAt = readyTime.AddMinutes(1)}]) &&
+        !wait.Matches(next with {FormId = 4},[proof]) && !wait.Matches(best.Step!,[proof]),
+        "lost or replaced receipt cannot turn a wait into another paid step");
+    new FledglingWait(next).TryStart(true,readyTime,Start);
+    new FledglingWait(collect).TryStart(true,now,Start);
+    Check(starts == 1, "a ready bird goes straight to pickup");
+    var unavailable = new FledglingWait(next);
+    unavailable.TryStart(true,now,Start);
+    unavailable.TryStart(true,now.AddMinutes(15),Start);
+    Check(unavailable.Started == false && starts == 2 && unavailable.Matches(collect,[proof]),
+        "a rejected runner launch still allows pickup and avoids repeated start attempts");
+}
 var champion = new Adult(good, 42, 31);
 {
     var maxStar = champion with { Rank = 10 };
@@ -520,6 +552,9 @@ Check(RaceDivision.FromRating(0,divisions)==default && RaceDivision.FromRating(3
 var level220 = new RaceDivision(34,12,201,220);
 var level240 = new RaceDivision(37,13,221,240);
 var level300 = new RaceDivision(40,14,241,300);
+Check(RaceDivision.FromRating(110,divisions) == new RaceDivision(0,7,101,120) &&
+    RaceDivision.FromRating(120,divisions).RankId == 7 && RaceDivision.FromRating(121,divisions).RankId == 8,
+    "a bird with 110 rating is in class 120 through rating 120");
 Check(new RaceDivision(44,16,0,0).Key("A")!=new RaceDivision(47,16,0,0).Key("A"), "different challenges");
 var trialFolder=Directory.CreateTempSubdirectory("SaucyTrial-");
 var trialPath=Path.Combine(trialFolder.FullName,ChocoboRaceCofferTrial.FileName);
